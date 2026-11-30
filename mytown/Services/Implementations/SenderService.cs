@@ -195,7 +195,7 @@ namespace mytown.Services.Implementations
                 {
                     Amount = stripeAmount,
 
-                    Currency = "usd",
+                    Currency = "inr",
 
                     AutomaticPaymentMethods =
                         new PaymentIntentAutomaticPaymentMethodsOptions
@@ -261,7 +261,7 @@ namespace mytown.Services.Implementations
                         dto.SenderOrderId,
 
                     StripePaymentIntentId =
-                        dto.StripePaymentIntentId,
+                        dto.RazorPayPaymentIntentId,
 
                     Amount =
                         amount,
