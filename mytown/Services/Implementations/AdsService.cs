@@ -522,6 +522,8 @@ namespace mytown.Services.Implementations
             {
                 orderId = entity.AdPaymentOrderId,
                 clientSecret = pi.ClientSecret,
+                amount = amountPaise,   // cents (USD)
+                currency = "usd",
                 budget = price.Budget, fee = price.Fee, gst = price.Gst, total = price.Total
             };
         }
