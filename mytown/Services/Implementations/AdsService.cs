@@ -526,7 +526,7 @@ namespace mytown.Services.Implementations
             };
         }
 
-                // ---------------- admin: business-wise ads overview ----------------
+
 
         private static string EffectiveStatus(string? status, DateTime start, DateTime end)
         {
