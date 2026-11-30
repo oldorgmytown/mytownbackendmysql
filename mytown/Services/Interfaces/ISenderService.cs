@@ -20,7 +20,7 @@ namespace mytown.Services.Interfaces
     GetOrderSummaryAsync(
         SenderOrderSummaryRequestDto dto);
 
-        // sender payments
+        // sender payments - have to uncomment
 
         //Task<SenderPaymentIntentResponseDto>
         //    CreatePaymentIntentAsync(
