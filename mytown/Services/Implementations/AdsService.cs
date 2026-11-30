@@ -499,7 +499,7 @@ namespace mytown.Services.Implementations
                 pi = await new PaymentIntentService().CreateAsync(new PaymentIntentCreateOptions
                 {
                     Amount = amountPaise,
-                    Currency = "inr",
+                    Currency = "usd",
                     PaymentMethodTypes = new List<string> { "card" },
                     Description = $"Ad promotion order {entity.AdPaymentOrderId}",
                     Metadata = new Dictionary<string, string>
