@@ -1,4 +1,6 @@
-﻿namespace mytown.DTOs
+﻿using mytown.Models.DTO_s;
+
+namespace mytown.DTOs
 {
     public class MatchingTransporterDto
     {
@@ -25,5 +27,10 @@
         public string PreferredContact { get; set; }
          public decimal transporterCharge { get; set; }
         public string Message { get; set; } = string.Empty;
+
+        public int HopCount { get; set; }
+        public double TotalDurationHours { get; set; }          // from pickup time to final arrival
+        public string TotalDurationText { get; set; } = string.Empty;
+        public List<SenderHopDto> Hops { get; set; } = new();
     }
 }

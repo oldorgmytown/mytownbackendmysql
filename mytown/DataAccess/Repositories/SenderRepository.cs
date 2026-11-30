@@ -149,6 +149,7 @@ namespace mytown.DataAccess.Implementations
         }
 
         // geting transorter matching
+
         public async Task<MatchingTransporterDto?> GetMatchingTransportersAsync(int senderOrderId)
         {
             var order = await _context.SenderOrders
@@ -169,7 +170,7 @@ namespace mytown.DataAccess.Implementations
                 throw new Exception("Pickup date and time cannot be in the past.");
 
             // =========================================================
-            // GET COURIER PRICE
+            // GET COURIER PRICE (unchanged)
             // =========================================================
 
             var courierOptions = await _courierService.GetBestCourierOptions(
@@ -180,7 +181,6 @@ namespace mytown.DataAccess.Implementations
                 order.PackageWeight ?? 0m
             );
 
-            // Get cheapest courier option
             var courierOption = courierOptions
                 .OrderBy(x => x.Cost)
                 .FirstOrDefault();
@@ -196,33 +196,131 @@ namespace mytown.DataAccess.Implementations
                 transporterCharges = 50m;
             }
 
-            // Common matching query
+            decimal weight = order.PackageWeight ?? 0m;
+
+            // ✅ NEW: open plans that start at or after the pickup time, accept fragile / perishable if needed,
+            // and (optionally) can carry the weight. Used for every leg.
+            IQueryable<SenderPlanLeg> Candidates(bool checkWeight) =>
+                from x in _context.TransporterTravelPlans
+                where x.IsActive
+                   && x.PlanStatus == "Available"
+                   && x.StartDate >= pickupDateTime
+                   && (!order.IsFragile || x.AcceptsFragile)
+                   && (!order.IsPerishable || x.AcceptsPerishable)
+                   && (!checkWeight || x.MaxWeightKg >= weight)
+                select new SenderPlanLeg
+                {
+                    PlanId = x.PlanId,
+                    TransporterRegId = x.TransporterRegId,
+                    TransporterName = x.TransporterRegister.TransporterName,
+                    Email = x.TransporterRegister.Email,
+                    PhoneNumber = x.TransporterRegister.PhoneNumber,
+                    VehicleType = x.VehicleType,
+                    VehicleName = x.VehicleName,
+                    MaxWeightKg = x.MaxWeightKg,
+                    StartLocationPin = x.StartLocationPin,
+                    DestinationPin = x.DestinationPin,
+                    StartDate = x.StartDate,
+                    ArrivalDate = x.ArrivalDate,
+                    PreferredContact = x.PreferredContact,
+                    CreatedAt = x.CreatedAt
+                };
+
+            // =========================================================
+            // STEP 1: ONE transporter (weight fits)
+            // =========================================================
+            var single = await Candidates(true)
+                .Where(p => p.StartLocationPin == order.PickupPincode
+                         && p.DestinationPin == order.ReceiverPincode)
+                .OrderBy(p => p.CreatedAt)
+                .AsNoTracking()
+                .FirstOrDefaultAsync();
+
+            if (single != null)
+                return BuildSenderResult(new List<SenderPlanLeg> { single }, transporterCharges, pickupDateTime);
+
+            // =========================================================
+            // STEP 2 and 3: TWO or THREE transporters (weight fits on every leg)
+            // =========================================================
+            // List A: plans leaving from the pickup pincode. List B: plans arriving at the receiver pincode.
+            var fromPickup = await Candidates(true)
+                .Where(p => p.StartLocationPin == order.PickupPincode)
+                .AsNoTracking()
+                .ToListAsync();
+
+            var toReceiver = fromPickup.Count == 0
+                ? new List<SenderPlanLeg>()
+                : await Candidates(true)
+                    .Where(p => p.DestinationPin == order.ReceiverPincode)
+                    .AsNoTracking()
+                    .ToListAsync();
+
+            if (fromPickup.Count > 0 && toReceiver.Count > 0)
+            {
+                // two transporters: the first ends where the second starts, the second starts after the first arrives
+                var twoLegs = (from first in fromPickup
+                               join second in toReceiver
+                                   on first.DestinationPin equals second.StartLocationPin
+                               where first.DestinationPin != order.PickupPincode
+                                  && first.DestinationPin != order.ReceiverPincode
+                                  && second.StartDate >= first.ArrivalDate
+                                  && first.TransporterRegId != second.TransporterRegId
+                               orderby second.ArrivalDate, first.StartDate     // earliest delivery first
+                               select new List<SenderPlanLeg> { first, second })
+                              .FirstOrDefault();
+
+                if (twoLegs != null)
+                    return BuildSenderResult(twoLegs, transporterCharges, pickupDateTime);
+
+                // three transporters: add a middle plan between the two lists
+                var firstEndPins = fromPickup.Select(p => p.DestinationPin).Distinct().ToList();
+                var lastStartPins = toReceiver.Select(p => p.StartLocationPin).Distinct().ToList();
+
+                var middle = await Candidates(true)
+                    .Where(p => firstEndPins.Contains(p.StartLocationPin)
+                             && lastStartPins.Contains(p.DestinationPin))
+                    .AsNoTracking()
+                    .ToListAsync();
+
+                var threeLegs = (from first in fromPickup
+                                 join mid in middle
+                                     on first.DestinationPin equals mid.StartLocationPin
+                                 join last in toReceiver
+                                     on mid.DestinationPin equals last.StartLocationPin
+                                 where mid.StartDate >= first.ArrivalDate
+                                    && last.StartDate >= mid.ArrivalDate
+                                    && first.TransporterRegId != mid.TransporterRegId
+                                    && mid.TransporterRegId != last.TransporterRegId
+                                    && first.TransporterRegId != last.TransporterRegId
+                                    && new[] { order.PickupPincode, first.DestinationPin, mid.DestinationPin, order.ReceiverPincode }
+                                           .Distinct().Count() == 4
+                                 orderby last.ArrivalDate, first.StartDate
+                                 select new List<SenderPlanLeg> { first, mid, last })
+                                .FirstOrDefault();
+
+                if (threeLegs != null)
+                    return BuildSenderResult(threeLegs, transporterCharges, pickupDateTime);
+            }
+
+            // =========================================================
+            // LAST RESORT (unchanged): a single transporter that matches everything except the weight
+            // =========================================================
             var matchingQuery = _context.TransporterTravelPlans
-    .Include(x => x.TransporterRegister)
-    .Where(x =>
-        x.IsActive &&
-        x.PlanStatus == "Available" &&
-        x.StartDate >= pickupDateTime &&
-        x.ArrivalDate >= pickupDateTime &&
-         x.StartLocationPin == order.PickupPincode &&
-            x.DestinationPin == order.ReceiverPincode &&
-        //x.StartTown.ToLower() == order.PickupTown.ToLower() &&
-        //x.StartCity.ToLower() == order.PickupCity.ToLower() &&
-        //x.StartState.ToLower() == order.PickupState.ToLower() &&
-        //x.StartCountry.ToLower() == order.PickupCountry.ToLower() &&
+                .Include(x => x.TransporterRegister)
+                .Where(x =>
+                    x.IsActive &&
+                    x.PlanStatus == "Available" &&
+                    x.StartDate >= pickupDateTime &&
+                    x.ArrivalDate >= pickupDateTime &&
+                    x.StartLocationPin == order.PickupPincode &&
+                    x.DestinationPin == order.ReceiverPincode &&
+                    (!order.IsFragile || x.AcceptsFragile) &&
+                    (!order.IsPerishable || x.AcceptsPerishable)
+                );
 
-        //x.DestinationTown.ToLower() == order.ReceiverTown.ToLower() &&
-        //x.DestinationCity.ToLower() == order.ReceiverCity.ToLower() &&
-        //x.DestinationState.ToLower() == order.ReceiverState.ToLower() &&
-        //x.DestinationCountry.ToLower() == order.ReceiverCountry.ToLower() &&
-
-        (!order.IsFragile || x.AcceptsFragile) &&
-        (!order.IsPerishable || x.AcceptsPerishable)
-    );
-            // First priority -> weight matching
-            var exactWeightMatch = await matchingQuery
-                .Where(x => x.MaxWeightKg >= order.PackageWeight)
-                .OrderBy(x => x.CreatedAt)
+            var overweightTransporter = await matchingQuery
+                .OrderByDescending(x => x.MaxWeightKg)
+                .ThenBy(x => x.CreatedAt)
                 .Select(x => new MatchingTransporterDto
                 {
                     PlanId = x.PlanId,
@@ -236,38 +334,10 @@ namespace mytown.DataAccess.Implementations
                     StartDate = x.StartDate,
                     ArrivalDate = x.ArrivalDate,
                     PreferredContact = x.PreferredContact,
-                   // transporterCharge = transporterCharges,
-                    Message = "Matching transporter found"
+                    HopCount = 1,
+                    Message = "Package weight exceeds transporter maximum weight limit"
                 })
                 .FirstOrDefaultAsync();
-
-            if (exactWeightMatch != null)
-            {
-                exactWeightMatch.transporterCharge = transporterCharges;
-                return exactWeightMatch;
-            }
-
-            // Second priority -> all matched except weight
-            var overweightTransporter = await matchingQuery
-             .OrderByDescending(x => x.MaxWeightKg)
-             .ThenBy(x => x.CreatedAt)
-             .Select(x => new MatchingTransporterDto
-             {
-                 PlanId = x.PlanId,
-                 TransporterRegId = x.TransporterRegId,
-                 TransporterName = x.TransporterRegister.TransporterName,
-                 Email = x.TransporterRegister.Email,
-                 PhoneNumber = x.TransporterRegister.PhoneNumber,
-                 VehicleType = x.VehicleType,
-                 VehicleName = x.VehicleName,
-                 MaxWeightKg = x.MaxWeightKg,
-                 StartDate = x.StartDate,
-                 ArrivalDate = x.ArrivalDate,
-                 PreferredContact = x.PreferredContact,
-               //  transporterCharge = transporterCharges,
-                 Message = "Package weight exceeds transporter maximum weight limit"
-             })
-             .FirstOrDefaultAsync();
 
             if (overweightTransporter != null)
             {
@@ -276,7 +346,191 @@ namespace mytown.DataAccess.Implementations
 
             return overweightTransporter;
         }
-        // changed as per transporetr columns - town, city, state, country
+
+        // ---------------------------------------------------------------
+        // 5. Add this method next to it: builds the result for 1, 2 or 3 transporters
+        // ---------------------------------------------------------------
+        private static MatchingTransporterDto BuildSenderResult(
+            List<SenderPlanLeg> legs, decimal singleCharge, DateTime pickupDateTime)
+        {
+            var first = legs.First();
+            var last = legs.Last();
+
+            TimeSpan total = last.ArrivalDate - pickupDateTime;
+            if (total < TimeSpan.Zero) total = TimeSpan.Zero;
+
+            int totalDays = (int)total.TotalDays;
+            string totalText = totalDays > 0
+                ? $"{totalDays} day(s) {total.Hours} hr"
+                : $"{total.Hours} hr";
+
+            return new MatchingTransporterDto
+            {
+                // first transporter, so existing screens keep working
+                PlanId = first.PlanId,
+                TransporterRegId = first.TransporterRegId,
+                TransporterName = first.TransporterName,
+                Email = first.Email,
+                PhoneNumber = first.PhoneNumber,
+                VehicleType = first.VehicleType,
+                VehicleName = first.VehicleName,
+                MaxWeightKg = first.MaxWeightKg,
+                PreferredContact = first.PreferredContact,
+                StartDate = first.StartDate,
+                ArrivalDate = last.ArrivalDate,           // when the package reaches the receiver
+
+                // one transporter keeps the existing charge. 2 or 3 transporters: 50 per transporter (to confirm).
+                transporterCharge = legs.Count == 1 ? singleCharge : 50m * legs.Count,
+
+                Message = legs.Count == 1
+                    ? "Matching transporter found"
+                    : $"Delivery through {legs.Count} transporters",
+
+                HopCount = legs.Count,
+                TotalDurationHours = Math.Round(total.TotalHours, 1),
+                TotalDurationText = totalText,
+
+                Hops = legs.Select((l, i) => new SenderHopDto
+                {
+                    LegNumber = i + 1,
+                    IsFinalLeg = i == legs.Count - 1,
+                    PlanId = l.PlanId,
+                    TransporterRegId = l.TransporterRegId,
+                    TransporterName = l.TransporterName,
+                    Email = l.Email,
+                    PhoneNumber = l.PhoneNumber,
+                    VehicleType = l.VehicleType,
+                    VehicleName = l.VehicleName,
+                    MaxWeightKg = l.MaxWeightKg,
+                    FromPin = l.StartLocationPin,
+                    ToPin = l.DestinationPin,
+                    StartDate = l.StartDate,
+                    ArrivalDate = l.ArrivalDate,
+                    PreferredContact = l.PreferredContact
+                }).ToList()
+            };
+        }
+
+        //    public async Task<MatchingTransporterDto?> GetMatchingTransportersAsync(int senderOrderId)
+        //    {
+        //        var order = await _context.SenderOrders
+        //            .FirstOrDefaultAsync(x => x.SenderOrderId == senderOrderId);
+
+        //        if (order == null)
+        //            throw new Exception("Sender order not found");
+
+        //        DateTime bookingDateTime =
+        //            TimeZoneInfo.ConvertTimeBySystemTimeZoneId(
+        //                DateTime.UtcNow,
+        //                "India Standard Time");
+        //        var pickupTime = DateTime.ParseExact(order.PickupTime, "h:mm tt", System.Globalization.CultureInfo.InvariantCulture).TimeOfDay;
+
+        //        var pickupDateTime = order.PickupDate.Date.Add(pickupTime);
+
+        //        if (pickupDateTime < bookingDateTime)
+        //            throw new Exception("Pickup date and time cannot be in the past.");
+
+        //        // =========================================================
+        //        // GET COURIER PRICE
+        //        // =========================================================
+
+        //        var courierOptions = await _courierService.GetBestCourierOptions(
+        //            order.PickupCity,
+        //            order.PickupState,
+        //            order.PickupCountry,
+        //            order.ReceiverState,
+        //            order.PackageWeight ?? 0m
+        //        );
+
+        //        // Get cheapest courier option
+        //        var courierOption = courierOptions
+        //            .OrderBy(x => x.Cost)
+        //            .FirstOrDefault();
+
+        //        decimal transporterCharges;
+
+        //        if (courierOption != null)
+        //        {
+        //            transporterCharges = Math.Round(courierOption.Cost / 2m, 2);
+        //        }
+        //        else
+        //        {
+        //            transporterCharges = 50m;
+        //        }
+
+        //        // Common matching query
+        //        var matchingQuery = _context.TransporterTravelPlans
+        //.Include(x => x.TransporterRegister)
+        //.Where(x =>
+        //    x.IsActive &&
+        //    x.PlanStatus == "Available" &&
+        //    x.StartDate >= pickupDateTime &&
+        //    x.ArrivalDate >= pickupDateTime &&
+        //     x.StartLocationPin == order.PickupPincode &&
+        //        x.DestinationPin == order.ReceiverPincode &&
+
+
+        //    (!order.IsFragile || x.AcceptsFragile) &&
+        //    (!order.IsPerishable || x.AcceptsPerishable)
+        //);
+        //        // First priority -> weight matching
+        //        var exactWeightMatch = await matchingQuery
+        //            .Where(x => x.MaxWeightKg >= order.PackageWeight)
+        //            .OrderBy(x => x.CreatedAt)
+        //            .Select(x => new MatchingTransporterDto
+        //            {
+        //                PlanId = x.PlanId,
+        //                TransporterRegId = x.TransporterRegId,
+        //                TransporterName = x.TransporterRegister.TransporterName,
+        //                Email = x.TransporterRegister.Email,
+        //                PhoneNumber = x.TransporterRegister.PhoneNumber,
+        //                VehicleType = x.VehicleType,
+        //                VehicleName = x.VehicleName,
+        //                MaxWeightKg = x.MaxWeightKg,
+        //                StartDate = x.StartDate,
+        //                ArrivalDate = x.ArrivalDate,
+        //                PreferredContact = x.PreferredContact,
+        //               // transporterCharge = transporterCharges,
+        //                Message = "Matching transporter found"
+        //            })
+        //            .FirstOrDefaultAsync();
+
+        //        if (exactWeightMatch != null)
+        //        {
+        //            exactWeightMatch.transporterCharge = transporterCharges;
+        //            return exactWeightMatch;
+        //        }
+
+        //        // Second priority -> all matched except weight
+        //        var overweightTransporter = await matchingQuery
+        //         .OrderByDescending(x => x.MaxWeightKg)
+        //         .ThenBy(x => x.CreatedAt)
+        //         .Select(x => new MatchingTransporterDto
+        //         {
+        //             PlanId = x.PlanId,
+        //             TransporterRegId = x.TransporterRegId,
+        //             TransporterName = x.TransporterRegister.TransporterName,
+        //             Email = x.TransporterRegister.Email,
+        //             PhoneNumber = x.TransporterRegister.PhoneNumber,
+        //             VehicleType = x.VehicleType,
+        //             VehicleName = x.VehicleName,
+        //             MaxWeightKg = x.MaxWeightKg,
+        //             StartDate = x.StartDate,
+        //             ArrivalDate = x.ArrivalDate,
+        //             PreferredContact = x.PreferredContact,
+        //           //  transporterCharge = transporterCharges,
+        //             Message = "Package weight exceeds transporter maximum weight limit"
+        //         })
+        //         .FirstOrDefaultAsync();
+
+        //        if (overweightTransporter != null)
+        //        {
+        //            overweightTransporter.transporterCharge = transporterCharges;
+        //        }
+
+        //        return overweightTransporter;
+        //    }
+        //    // changed as per transporetr columns - town, city, state, country
 
         public async Task<SenderOrderSummaryDto> GetOrderSummaryAsync(
     SenderOrderSummaryRequestDto dto)
