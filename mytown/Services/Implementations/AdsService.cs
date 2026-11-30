@@ -22,7 +22,7 @@ namespace mytown.Services.Implementations
     {
         private const decimal FeeRate = 0m;   // platform fee removed
         private const decimal GstRate = 0m;   // GST removed
-        private const decimal PricePerDay = 10m;
+        private const decimal PricePerDay = 10m; //chnaged from 500 to 10
         private static readonly HashSet<string> ValidTypes = new() { "offer", "product", "video", "store" };
 
         private readonly AppDbContext _db;
