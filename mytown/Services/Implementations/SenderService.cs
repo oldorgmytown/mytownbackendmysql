@@ -195,7 +195,7 @@ namespace mytown.Services.Implementations
                 {
                     Amount = stripeAmount,
 
-                    Currency = "inr",
+                    Currency = "usd",
 
                     AutomaticPaymentMethods =
                         new PaymentIntentAutomaticPaymentMethodsOptions
