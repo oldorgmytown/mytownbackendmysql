@@ -838,13 +838,13 @@ namespace mytown.DataAccess.Repositories
             }
 
             var businessProfiles = await _context.BusinessProfiles
-                .Where(bp => businessIds.Contains(bp.BusRegId) && bp.ProfileStatus == "Approved")
+                .Where(bp => businessIds.Contains(bp.BusRegId) && bp.ProfileStatus != null && bp.ProfileStatus.ToLower() == "approved")
                 .ToListAsync();
 
             var serviceProfiles = await (
                 from sp in _context.ServiceProfiles
                 join br in _context.BusinessRegisters on sp.BusRegId equals br.BusRegId
-                where serviceBusinessIds.Contains(sp.BusRegId) && sp.Status == "Approved"
+                where serviceBusinessIds.Contains(sp.BusRegId) && sp.Status.ToLower() == "approved"
                 select new ServiceProfile
                 {
                     ServiceProfileId = sp.ServiceProfileId,
@@ -1380,9 +1380,13 @@ namespace mytown.DataAccess.Repositories
                 .ToListAsync();
 
             // No approval filter on services
-            var serviceProfiles = await _context.ServiceProfiles
-                .Where(sp => serviceBusinessIds.Contains(sp.BusRegId))
-                .ToListAsync();
+// Only approved services
+var serviceProfiles = await _context.ServiceProfiles
+    .Where(sp =>
+        serviceBusinessIds.Contains(sp.BusRegId) &&
+        sp.Status != null &&
+        sp.Status.ToLower() == "approved")
+    .ToListAsync();
 
             // =========================================================
             // RATING / REVIEW / CONNECTION STATS
