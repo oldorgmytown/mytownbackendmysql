@@ -1709,9 +1709,13 @@ namespace mytown.DataAccess.Repositories
                 .ToListAsync();
 
             // No approval filter on services
-            var serviceProfiles = await _context.ServiceProfiles
-                .Where(sp => serviceBusinessIds.Contains(sp.BusRegId))
-                .ToListAsync();
+// Only approved services
+var serviceProfiles = await _context.ServiceProfiles
+    .Where(sp =>
+        serviceBusinessIds.Contains(sp.BusRegId) &&
+        sp.Status != null &&
+        sp.Status.ToLower() == "approved")
+    .ToListAsync();
 
             // =========================================================
             // RATING / REVIEW / CONNECTION STATS
