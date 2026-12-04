@@ -391,7 +391,7 @@ namespace mytown.DataAccess.Repositories
                 .Select(b => b.BusinessLocation)
                 .ToListAsync();
 
-            // Step 2: Process in memory
+  
             // loc is string? from EF; the Where above guarantees non-null but NRT
             // analysis doesn't track that, so use the null-forgiving operator (loc!)
             var countries = locations
