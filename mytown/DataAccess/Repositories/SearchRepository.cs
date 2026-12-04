@@ -8,6 +8,7 @@ using mytown.Models.DTO_s;
 using mytown.Models.mytown.DataAccess;
 using MyTown.Models;
 using System.Diagnostics.Metrics;
+using System.Linq.Expressions;
 
 namespace mytown.DataAccess.Repositories
 {
@@ -668,19 +669,23 @@ namespace mytown.DataAccess.Repositories
 
             return categories;
         }
+        //1-12-26
 
-        // 27-05-26
-        // get both business profiles and service profiles
-        public async Task<BusinessAndServiceSearchResultsDto>
- GetBusinessAndServiceSearchResults(
-     string? searchTerm,
-     string? town,
-     string? city,
-     string? state,
-     string? country)
+        public async Task<BusinessAndServiceSearchResultsDto> GetBusinessAndServiceSearchResults(
+    string? searchTerm,
+    string? town,
+    string? city,
+    string? state,
+    string? country)
         {
-            IQueryable<int> businessIds = Enumerable.Empty<int>().AsQueryable();
-            IQueryable<int> serviceBusinessIds = Enumerable.Empty<int>().AsQueryable();
+            // Safe empty EF query (instead of an in-memory Enumerable.Empty)
+            IQueryable<int> businessIds = _context.BusinessRegisters
+                .Where(b => false)
+                .Select(b => b.BusRegId);
+
+            IQueryable<int> serviceBusinessIds = _context.BusinessRegisters
+                .Where(b => false)
+                .Select(b => b.BusRegId);
 
             if (!string.IsNullOrWhiteSpace(searchTerm))
             {
@@ -695,15 +700,16 @@ namespace mytown.DataAccess.Repositories
                 // ==============================
 
                 var categoryIds = _context.BusinessCategories
-     .Where(c => EF.Functions.Like(
-         c.BusinessCategoryName,
-         $"%{searchTerm}%"))
-     .Select(c => (long)c.BusCatId);
+                    .Where(c => EF.Functions.Like(
+                        c.BusinessCategoryName,
+                        $"%{searchTerm}%"))
+                    .Select(c => (long)c.BusCatId);
 
                 var categoryBusinessIds = _context.ProductsNew
                     .Where(p => p.BusCatId.HasValue &&
                                 categoryIds.Contains(p.BusCatId.Value))
                     .Select(p => p.BusRegId);
+
                 // ==============================
                 // SUBCATEGORY SEARCH
                 // ==============================
@@ -714,10 +720,10 @@ namespace mytown.DataAccess.Repositories
                         $"%{searchTerm}%"))
                     .Select(sc => sc.ProdSubcatId);
 
-     //           var subcategoryBusinessIds = _context.ProductsNew
-     //.Where(p => p.ProdSubcatId.HasValue &&
-     //            subcategoryIds.Contains(p.ProdSubcatId.Value))
-     //.Select(p => p.BusRegId);
+                //var subcategoryBusinessIds = _context.ProductsNew
+                //    .Where(p => p.ProdSubcatId.HasValue &&
+                //                subcategoryIds.Contains(p.ProdSubcatId.Value))
+                //    .Select(p => p.BusRegId);
 
                 // ==============================
                 // PRODUCT NAME / DESCRIPTION
@@ -791,10 +797,10 @@ namespace mytown.DataAccess.Repositories
                     .Select(s => s.BusRegId);
 
                 var serviceSubcategoryIds = _context.ServiceSubCategory
-      .Where(ss => EF.Functions.Like(
-          ss.ServiceTypeName,
-          $"%{searchTerm}%"))
-      .Select(ss => ss.ServSubcatId);
+                    .Where(ss => EF.Functions.Like(
+                        ss.ServiceTypeName,
+                        $"%{searchTerm}%"))
+                    .Select(ss => ss.ServSubcatId);
 
                 var serviceSubcategoryBusinessIds = _context.Service
                     .Where(s => serviceSubcategoryIds.Contains(s.ServSubcatId))
@@ -815,62 +821,106 @@ namespace mytown.DataAccess.Repositories
                     .Distinct();
             }
 
-            if (!string.IsNullOrWhiteSpace(town) ||
-                !string.IsNullOrWhiteSpace(city) ||
-                !string.IsNullOrWhiteSpace(state) ||
-                !string.IsNullOrWhiteSpace(country))
+            // ==============================
+            // LOCATION (with fallback levels)
+            // ==============================
+
+            var hasSearch = !string.IsNullOrWhiteSpace(searchTerm);
+
+            // City/town values entered by the user (either can be matched in either column)
+            var locTerms = new[] { town, city }
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => x!.Trim())
+                .Distinct()
+                .ToList();
+
+            var stateFilter = string.IsNullOrWhiteSpace(state) ? null : state.Trim();
+            var countryFilter = string.IsNullOrWhiteSpace(country) ? null : country.Trim();
+
+            var hasLocation = locTerms.Any() || stateFilter != null || countryFilter != null;
+
+            // Each entry = one attempt. null means "no location filtering".
+            var levels = new List<Expression<Func<BusinessRegister, bool>>?>();
+
+            if (!hasLocation)
             {
-                var locationBusinessIds = _context.BusinessRegisters
-                    .Where(b =>
-                        (string.IsNullOrWhiteSpace(town) || b.Town == town) &&
-                        (string.IsNullOrWhiteSpace(city) || b.BusinessCity == city) &&
-                        (string.IsNullOrWhiteSpace(state) || b.BusinessState == state) &&
-                        (string.IsNullOrWhiteSpace(country) || b.BusinessCountry == country))
-                    .Select(b => b.BusRegId);
+                levels.Add(null);
+            }
+            else
+            {
+                // LEVEL 1: city/town term in Town OR BusinessCity (+ optional state/country filters)
+                levels.Add(b =>
+                    (locTerms.Count == 0 ||
+                        locTerms.Contains(b.Town) ||
+                        locTerms.Contains(b.BusinessCity)) &&
+                    (stateFilter == null || b.BusinessState == stateFilter) &&
+                    (countryFilter == null || b.BusinessCountry == countryFilter));
 
-                businessIds = string.IsNullOrWhiteSpace(searchTerm)
-                    ? locationBusinessIds
-                    : businessIds.Intersect(locationBusinessIds);
-
-                serviceBusinessIds = string.IsNullOrWhiteSpace(searchTerm)
-                    ? locationBusinessIds
-                    : serviceBusinessIds.Intersect(locationBusinessIds);
+                // LEVEL 2: fallback - city/town term matched against State
+                if (locTerms.Any())
+                {
+                    levels.Add(b =>
+                        locTerms.Contains(b.BusinessState) &&
+                        (countryFilter == null || b.BusinessCountry == countryFilter));
+                }
             }
 
-            var businessProfiles = await _context.BusinessProfiles
-                .Where(bp => businessIds.Contains(bp.BusRegId) && bp.ProfileStatus == "Approved")
-                .ToListAsync();
+            List<BusinessProfile> businessProfiles = new();
+            List<ServiceProfile> serviceProfiles = new();
 
-            var serviceProfiles = await (
-                from sp in _context.ServiceProfiles
-                join br in _context.BusinessRegisters on sp.BusRegId equals br.BusRegId
-                where serviceBusinessIds.Contains(sp.BusRegId) && sp.Status == "Approved"
-                select new ServiceProfile
-                {
-                    ServiceProfileId = sp.ServiceProfileId,
-                    BusRegId = sp.BusRegId,
-                    BusServId = sp.BusServId,
-                    YearsOfExperience = sp.YearsOfExperience,
-                    GovtIdDocument = sp.GovtIdDocument,
-                    ProfessionalLicense = sp.ProfessionalLicense,
-                    ServiceAvailableLocations = sp.ServiceAvailableLocations,
-                    WorkingDays = sp.WorkingDays,
-                    WorkingStartTime = sp.WorkingStartTime,
-                    WorkingEndTime = sp.WorkingEndTime,
-                    CreatedDate = sp.CreatedDate,
-                    ServiceLogo = sp.ServiceLogo,
-                    ServiceBanner = sp.ServiceBanner,
-                    Status = sp.Status,
-                    BusinessName = br.BusinessName,
-                    BusinessLocation =
-                        (br.Address1 ?? "") +
-                        (!string.IsNullOrEmpty(br.Address2) ? ", " + br.Address2 : "") +
-                        (!string.IsNullOrEmpty(br.Town) ? ", " + br.Town : "") +
-                        (!string.IsNullOrEmpty(br.BusinessCity) ? ", " + br.BusinessCity : "") +
-                        (!string.IsNullOrEmpty(br.BusinessState) ? ", " + br.BusinessState : "") +
-                        (!string.IsNullOrEmpty(br.BusinessCountry) ? ", " + br.BusinessCountry : "")
-                })
-                .ToListAsync();
+            foreach (var level in levels)
+            {
+                IQueryable<int>? locationBusinessIds = level == null
+                    ? null
+                    : _context.BusinessRegisters.Where(level).Select(b => b.BusRegId);
+
+                var bIds = locationBusinessIds == null
+                    ? businessIds
+                    : (hasSearch ? businessIds.Intersect(locationBusinessIds) : locationBusinessIds);
+
+                var sIds = locationBusinessIds == null
+                    ? serviceBusinessIds
+                    : (hasSearch ? serviceBusinessIds.Intersect(locationBusinessIds) : locationBusinessIds);
+
+                businessProfiles = await _context.BusinessProfiles
+                    .Where(bp => bIds.Contains(bp.BusRegId) && bp.ProfileStatus == "Approved")
+                    .ToListAsync();
+
+                serviceProfiles = await (
+                    from sp in _context.ServiceProfiles
+                    join br in _context.BusinessRegisters on sp.BusRegId equals br.BusRegId
+                    where sIds.Contains(sp.BusRegId) && sp.Status == "Approved"
+                    select new ServiceProfile
+                    {
+                        ServiceProfileId = sp.ServiceProfileId,
+                        BusRegId = sp.BusRegId,
+                        BusServId = sp.BusServId,
+                        YearsOfExperience = sp.YearsOfExperience,
+                        GovtIdDocument = sp.GovtIdDocument,
+                        ProfessionalLicense = sp.ProfessionalLicense,
+                        ServiceAvailableLocations = sp.ServiceAvailableLocations,
+                        WorkingDays = sp.WorkingDays,
+                        WorkingStartTime = sp.WorkingStartTime,
+                        WorkingEndTime = sp.WorkingEndTime,
+                        CreatedDate = sp.CreatedDate,
+                        ServiceLogo = sp.ServiceLogo,
+                        ServiceBanner = sp.ServiceBanner,
+                        Status = sp.Status,
+                        BusinessName = br.BusinessName,
+                        BusinessLocation =
+                            (br.Address1 ?? "") +
+                            (!string.IsNullOrEmpty(br.Address2) ? ", " + br.Address2 : "") +
+                            (!string.IsNullOrEmpty(br.Town) ? ", " + br.Town : "") +
+                            (!string.IsNullOrEmpty(br.BusinessCity) ? ", " + br.BusinessCity : "") +
+                            (!string.IsNullOrEmpty(br.BusinessState) ? ", " + br.BusinessState : "") +
+                            (!string.IsNullOrEmpty(br.BusinessCountry) ? ", " + br.BusinessCountry : "")
+                    })
+                    .ToListAsync();
+
+                // Stop at the first level that returns anything
+                if (businessProfiles.Any() || serviceProfiles.Any())
+                    break;
+            }
 
             // ==============================
             // RATING / REVIEW / CONNECTION STATS
@@ -948,9 +998,288 @@ namespace mytown.DataAccess.Repositories
                 ServiceProfiles = serviceProfiles
             };
         }
+        // 27-05-26
+        // get both business profiles and service profiles
+        //       public async Task<BusinessAndServiceSearchResultsDto>
+        //GetBusinessAndServiceSearchResults(
+        //    string? searchTerm,
+        //    string? town,
+        //    string? city,
+        //    string? state,
+        //    string? country)
+        //       {
+        //           IQueryable<int> businessIds = Enumerable.Empty<int>().AsQueryable();
+        //           IQueryable<int> serviceBusinessIds = Enumerable.Empty<int>().AsQueryable();
+
+        //           if (!string.IsNullOrWhiteSpace(searchTerm))
+        //           {
+        //               searchTerm = searchTerm.Trim();
+
+        //               var storeNameIds = _context.BusinessRegisters
+        //                   .Where(b => EF.Functions.Like(b.BusinessName, $"%{searchTerm}%"))
+        //                   .Select(b => b.BusRegId);
+
+        //               // ==============================
+        //               // CATEGORY SEARCH
+        //               // ==============================
+
+        //               var categoryIds = _context.BusinessCategories
+        //    .Where(c => EF.Functions.Like(
+        //        c.BusinessCategoryName,
+        //        $"%{searchTerm}%"))
+        //    .Select(c => (long)c.BusCatId);
+
+        //               var categoryBusinessIds = _context.ProductsNew
+        //                   .Where(p => p.BusCatId.HasValue &&
+        //                               categoryIds.Contains(p.BusCatId.Value))
+        //                   .Select(p => p.BusRegId);
+        //               // ==============================
+        //               // SUBCATEGORY SEARCH
+        //               // ==============================
+
+        //               var subcategoryIds = _context.product_sub_categories
+        //                   .Where(sc => EF.Functions.Like(
+        //                       sc.ProdSubcatName,
+        //                       $"%{searchTerm}%"))
+        //                   .Select(sc => sc.ProdSubcatId);
+
+        //    //           var subcategoryBusinessIds = _context.ProductsNew
+        //    //.Where(p => p.ProdSubcatId.HasValue &&
+        //    //            subcategoryIds.Contains(p.ProdSubcatId.Value))
+        //    //.Select(p => p.BusRegId);
+
+        //               // ==============================
+        //               // PRODUCT NAME / DESCRIPTION
+        //               // ==============================
+
+        //               var productFieldBusinessIds = _context.ProductsNew
+        //                   .Where(p =>
+        //                       EF.Functions.Like(
+        //                           p.ProductName,
+        //                           $"%{searchTerm}%")
+        //                       ||
+        //                       EF.Functions.Like(
+        //                           p.ProductDescription,
+        //                           $"%{searchTerm}%"))
+        //                   .Select(p => p.BusRegId);
+
+        //               // ==============================
+        //               // VARIANT / BRAND SEARCH
+        //               // ==============================
+
+        //               var variantBusinessIds = _context.ProductVariantsNew
+        //                   .Where(v =>
+        //                       v.Brand != null &&
+        //                       EF.Functions.Like(
+        //                           v.Brand,
+        //                           $"%{searchTerm}%"))
+        //                   .Select(v => v.Product.BusRegId);
+
+        //               // ==============================
+        //               // ATTRIBUTE VALUE SEARCH
+        //               // ==============================
+
+        //               var attributeBusinessIds = _context.ProductVariantAttributesNew
+        //                   .Where(va =>
+        //                       va.AttributeValue != null &&
+        //                       EF.Functions.Like(
+        //                           va.AttributeValue,
+        //                           $"%{searchTerm}%"))
+        //                   .Select(va => va.Variant.Product.BusRegId);
+
+        //               // ==============================
+        //               // COMBINE PRODUCT SEARCH
+        //               // ==============================
+
+        //               businessIds = storeNameIds
+        //                   .Union(categoryBusinessIds)
+        //                   //.Union(subcategoryBusinessIds)
+        //                   .Union(productFieldBusinessIds)
+        //                   .Union(variantBusinessIds)
+        //                   .Union(attributeBusinessIds)
+        //                   .Distinct();
+
+        //               // ==============================
+        //               // SERVICE SEARCH
+        //               // ==============================
+
+        //               var serviceBusinessNameIds = _context.BusinessRegisters
+        //                   .Where(b => EF.Functions.Like(
+        //                       b.BusinessName,
+        //                       $"%{searchTerm}%"))
+        //                   .Select(b => b.BusRegId);
+
+        //               var serviceCategoryIds = _context.BusinessServices
+        //                   .Where(bs => EF.Functions.Like(
+        //                       bs.BusinessServiceName,
+        //                       $"%{searchTerm}%"))
+        //                   .Select(bs => bs.BusServId);
+
+        //               var serviceCategoryBusinessIds = _context.Service
+        //                   .Where(s => serviceCategoryIds.Contains(s.BusServId))
+        //                   .Select(s => s.BusRegId);
+
+        //               var serviceSubcategoryIds = _context.ServiceSubCategory
+        //     .Where(ss => EF.Functions.Like(
+        //         ss.ServiceTypeName,
+        //         $"%{searchTerm}%"))
+        //     .Select(ss => ss.ServSubcatId);
+
+        //               var serviceSubcategoryBusinessIds = _context.Service
+        //                   .Where(s => serviceSubcategoryIds.Contains(s.ServSubcatId))
+        //                   .Select(s => s.BusRegId);
+
+        //               var serviceLocationBusinessIds = _context.ServiceProfiles
+        //                   .Where(sp =>
+        //                       sp.ServiceAvailableLocations != null &&
+        //                       EF.Functions.Like(
+        //                           sp.ServiceAvailableLocations,
+        //                           $"%{searchTerm}%"))
+        //                   .Select(sp => sp.BusRegId);
+
+        //               serviceBusinessIds = serviceBusinessNameIds
+        //                   .Union(serviceCategoryBusinessIds)
+        //                   .Union(serviceSubcategoryBusinessIds)
+        //                   .Union(serviceLocationBusinessIds)
+        //                   .Distinct();
+        //           }
+
+        //           if (!string.IsNullOrWhiteSpace(town) ||
+        //               !string.IsNullOrWhiteSpace(city) ||
+        //               !string.IsNullOrWhiteSpace(state) ||
+        //               !string.IsNullOrWhiteSpace(country))
+        //           {
+        //               var locationBusinessIds = _context.BusinessRegisters
+        //                   .Where(b =>
+        //                       (string.IsNullOrWhiteSpace(town) || b.Town == town) &&
+        //                       (string.IsNullOrWhiteSpace(city) || b.BusinessCity == city) &&
+        //                       (string.IsNullOrWhiteSpace(state) || b.BusinessState == state) &&
+        //                       (string.IsNullOrWhiteSpace(country) || b.BusinessCountry == country))
+        //                   .Select(b => b.BusRegId);
+
+        //               businessIds = string.IsNullOrWhiteSpace(searchTerm)
+        //                   ? locationBusinessIds
+        //                   : businessIds.Intersect(locationBusinessIds);
+
+        //               serviceBusinessIds = string.IsNullOrWhiteSpace(searchTerm)
+        //                   ? locationBusinessIds
+        //                   : serviceBusinessIds.Intersect(locationBusinessIds);
+        //           }
+
+        //           var businessProfiles = await _context.BusinessProfiles
+        //               .Where(bp => businessIds.Contains(bp.BusRegId) && bp.ProfileStatus == "Approved")
+        //               .ToListAsync();
+
+        //           var serviceProfiles = await (
+        //               from sp in _context.ServiceProfiles
+        //               join br in _context.BusinessRegisters on sp.BusRegId equals br.BusRegId
+        //               where serviceBusinessIds.Contains(sp.BusRegId) && sp.Status == "Approved"
+        //               select new ServiceProfile
+        //               {
+        //                   ServiceProfileId = sp.ServiceProfileId,
+        //                   BusRegId = sp.BusRegId,
+        //                   BusServId = sp.BusServId,
+        //                   YearsOfExperience = sp.YearsOfExperience,
+        //                   GovtIdDocument = sp.GovtIdDocument,
+        //                   ProfessionalLicense = sp.ProfessionalLicense,
+        //                   ServiceAvailableLocations = sp.ServiceAvailableLocations,
+        //                   WorkingDays = sp.WorkingDays,
+        //                   WorkingStartTime = sp.WorkingStartTime,
+        //                   WorkingEndTime = sp.WorkingEndTime,
+        //                   CreatedDate = sp.CreatedDate,
+        //                   ServiceLogo = sp.ServiceLogo,
+        //                   ServiceBanner = sp.ServiceBanner,
+        //                   Status = sp.Status,
+        //                   BusinessName = br.BusinessName,
+        //                   BusinessLocation =
+        //                       (br.Address1 ?? "") +
+        //                       (!string.IsNullOrEmpty(br.Address2) ? ", " + br.Address2 : "") +
+        //                       (!string.IsNullOrEmpty(br.Town) ? ", " + br.Town : "") +
+        //                       (!string.IsNullOrEmpty(br.BusinessCity) ? ", " + br.BusinessCity : "") +
+        //                       (!string.IsNullOrEmpty(br.BusinessState) ? ", " + br.BusinessState : "") +
+        //                       (!string.IsNullOrEmpty(br.BusinessCountry) ? ", " + br.BusinessCountry : "")
+        //               })
+        //               .ToListAsync();
+
+        //           // ==============================
+        //           // RATING / REVIEW / CONNECTION STATS
+        //           // ==============================
+
+        //           var allBusRegIds = businessProfiles.Select(b => b.BusRegId)
+        //               .Union(serviceProfiles.Select(s => s.BusRegId))
+        //               .Distinct()
+        //               .ToList();
+
+        //           // Reviews: approved experiences that have a rating
+        //           var reviewStats = await _context.ShopperExperiences
+        //               .Where(e =>
+        //                   allBusRegIds.Contains(e.BusRegId) &&
+        //                   e.Status == "Approved" &&
+        //                   e.Rating != null)
+        //               .GroupBy(e => e.BusRegId)
+        //               .Select(g => new
+        //               {
+        //                   BusRegId = g.Key,
+        //                   ReviewCount = g.Count(),
+        //                   AverageRating = g.Average(x => x.Rating)
+        //               })
+        //               .ToDictionaryAsync(x => x.BusRegId);
+
+        //           // Connections: active only
+        //           var connectionStats = await _context.BusinessConnections
+        //               .Where(c => allBusRegIds.Contains(c.BusRegId) && c.Status)
+        //               .GroupBy(c => c.BusRegId)
+        //               .Select(g => new { BusRegId = g.Key, Count = g.Count() })
+        //               .ToDictionaryAsync(x => x.BusRegId, x => x.Count);
+
+        //           foreach (var bp in businessProfiles)
+        //           {
+        //               if (reviewStats.TryGetValue(bp.BusRegId, out var r))
+        //               {
+        //                   bp.ReviewCount = r.ReviewCount;
+        //                   bp.AverageRating = Math.Round(r.AverageRating ?? 0, 1);
+        //               }
+        //               bp.ConnectionCount = connectionStats.GetValueOrDefault(bp.BusRegId);
+        //           }
+
+        //           foreach (var sp in serviceProfiles)
+        //           {
+        //               if (reviewStats.TryGetValue(sp.BusRegId, out var r))
+        //               {
+        //                   sp.ReviewCount = r.ReviewCount;
+        //                   sp.AverageRating = Math.Round(r.AverageRating ?? 0, 1);
+        //               }
+        //               sp.ConnectionCount = connectionStats.GetValueOrDefault(sp.BusRegId);
+        //           }
+
+        //           // ==============================
+        //           // ORDER: highest connection count first
+        //           // (ties -> higher rating, then more reviews, then name)
+        //           // ==============================
+
+        //           businessProfiles = businessProfiles
+        //               .OrderByDescending(bp => bp.ConnectionCount)
+        //               .ThenByDescending(bp => bp.AverageRating)
+        //               .ThenByDescending(bp => bp.ReviewCount)
+        //               .ThenBy(bp => bp.BusinessName)
+        //               .ToList();
+
+        //           serviceProfiles = serviceProfiles
+        //               .OrderByDescending(sp => sp.ConnectionCount)
+        //               .ThenByDescending(sp => sp.AverageRating)
+        //               .ThenByDescending(sp => sp.ReviewCount)
+        //               .ThenBy(sp => sp.BusinessName)
+        //               .ToList();
+
+        //           return new BusinessAndServiceSearchResultsDto
+        //           {
+        //               BusinessProfiles = businessProfiles,
+        //               ServiceProfiles = serviceProfiles
+        //           };
+        //       }
 
         // Track order by tracking ID but not working on QA
-       public async Task<TrackingResultDto> TrackOrderByTrackingIdAsync(string trackingId)
+        public async Task<TrackingResultDto> TrackOrderByTrackingIdAsync(string trackingId)
 {
     var shipping = await _context.ShippingDetails
         .Include(s => s.Order)

@@ -389,22 +389,21 @@ namespace mytown.DataAccess.Repositories
 
 
         public async Task<HubStoreVerificationDto> SaveVerificationAsync(
-      int storeOrderId, SaveHubVerificationDto dto)
+    int storeOrderId, SaveHubVerificationDto dto)
         {
-            // which hub is this? 0 = origin hub, 1 or 2 = hub at the end of leg 1 or 2
             var legs = await _context.OrderTransportLegs
                 .Where(l => l.StoreOrderId == storeOrderId)
                 .OrderBy(l => l.LegNumber)
                 .ToListAsync();
 
-            var targetLeg = legs.LastOrDefault(l => !l.IsFinalLeg && l.LegStatus == "Delivered");
-            int stage = targetLeg?.LegNumber ?? 0;
+            // stage = number of the last non-final leg that is Delivered (0 = none yet = origin hub)
+            var deliveredMiddleLeg = legs.LastOrDefault(l => !l.IsFinalLeg && l.LegStatus == "Delivered");
+            int stage = deliveredMiddleLeg?.LegNumber ?? 0;
 
-            // ✅ NEW: with several transporters, only the hub where the package really is may verify it.
-            // stage 0 = the store's hub (leg 1 starts there), stage k = the hub where leg k ended.
+            // with several transporters only the hub where the package really is may verify it
             if (legs.Count > 1)
             {
-                string expectedPin = stage == 0 ? legs.First().FromPin : targetLeg!.ToPin;
+                string expectedPin = stage == 0 ? legs.First().FromPin : deliveredMiddleLeg!.ToPin;
 
                 var thisHubPin = await _context.HubDetails
                     .Where(h => h.HubId == dto.HubId)
@@ -415,7 +414,7 @@ namespace mytown.DataAccess.Repositories
                     throw new InvalidOperationException("This package is not at your hub yet.");
             }
 
-            // one verification row per hub (store order + stage)
+            // this hub's own verification row
             var v = await _context.HubStoreOrderVerifications
                 .FirstOrDefaultAsync(x => x.StoreOrderId == storeOrderId && x.LegNumber == stage);
 
@@ -441,9 +440,22 @@ namespace mytown.DataAccess.Repositories
             v.HubStatus = GetHubStatus(v);       // stored in hub_status
             v.UpdatedAt = DateTime.UtcNow;
 
+            // ✅ hub status on the leg that picks up from THIS hub (leg number = stage + 1)
+            var pickupLeg = legs.FirstOrDefault(l => l.LegNumber == stage + 1);
+
+            if (pickupLeg != null)
+            {
+                pickupLeg.HubStatus = v.HubStatus switch
+                {
+                    "Package Reached Hub" => "Reached hub",
+                    "Handed Over" => "Handed over",
+                    _ => pickupLeg.HubStatus
+                };
+            }
+
+            // origin hub: shipping_details is updated exactly as before (middle hubs do not touch it)
             if (stage == 0)
             {
-                // ORIGIN hub: exactly as today (the first transporter's checks read this status)
                 var shipping = await _context.ShippingDetails
                     .FirstOrDefaultAsync(s => s.StoreOrderId == storeOrderId);
 
@@ -452,20 +464,11 @@ namespace mytown.DataAccess.Repositories
                     shipping.ShippingStatus = v.HubStatus;   // "Package Reached Hub" / "Handed Over"
                 }
             }
-            else
-            {
-                // MIDDLE hub: shipping_details is NOT touched. The leg row records it.
-                targetLeg!.HubStatus = v.HubStatus switch
-                {
-                    "Package Reached Hub" => "Reached hub",
-                    "Handed Over" => "Handed over",
-                    _ => targetLeg.HubStatus
-                };
-            }
 
             await _context.SaveChangesAsync();
             return ToDto(v);
         }
+
         //public async Task<HubStoreVerificationDto> SaveVerificationAsync(
         //    int storeOrderId, SaveHubVerificationDto dto)
         //{
