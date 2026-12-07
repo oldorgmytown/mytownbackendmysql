@@ -1982,7 +1982,38 @@ GetCourierRegistersPaginatedAsync(int page, int pageSize, string? search)
 
             return dto;
         }
+        public async Task<List<AdminServiceEnquiryDto>> GetAllServiceEnquiriesAsync()
+        {
+            return await _context.ServiceProfiles
+                .Select(p => new AdminServiceEnquiryDto
+                {
+                    BusRegId = p.BusRegId,
+                    BusinessName = p.BusinessName,
+                    BusinessLocation = p.BusinessLocation,
 
-       //prod
+                    // NEW: service category name
+                    ServiceCategoryName = _context.BusinessServices
+                        .Where(s => s.BusServId == p.BusServId)
+                        .Select(s => s.BusinessServiceName)          
+                        .FirstOrDefault(),
+
+                    TotalEnquiries = _context.ServiceEnquiries
+                        .Count(e => e.ServiceProfileId == p.ServiceProfileId),
+
+                    // NEW: status counts
+                    NewEnquiries = _context.ServiceEnquiries
+                        .Count(e => e.ServiceProfileId == p.ServiceProfileId
+                                 && e.Status == "Pending"),
+
+                    RespondedEnquiries = _context.ServiceEnquiries
+                        .Count(e => e.ServiceProfileId == p.ServiceProfileId
+                                 && (e.Status == "Accepted"
+                                  || e.Status == "Rejected"
+                                  || e.Status == "Rescheduled")),
+
+                    Status = p.Status
+                })
+                .ToListAsync();
+        }
     }
 }

@@ -16,6 +16,8 @@ namespace mytown.Models
         [Column("travel_plan_verified")] public bool TravelPlanVerified { get; set; }
         [Column("transporter_verified")] public bool TransporterVerified { get; set; }
         [Column("package_handed_over")] public bool PackageHandedOver { get; set; }
+        [Column("leg_number")]
+               public int LegNumber { get; set; }          // 0 = origin hub, 1 = 
 
         [Column("remarks")] public string? Remarks { get; set; }
         [Column("created_at")] public DateTime CreatedAt { get; set; }

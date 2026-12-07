@@ -1,8 +1,12 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using mytown.DTOs;
+using mytown.Models;
+using mytown.Models.DTO_s;
+using mytown.Models.mytown.DataAccess;
 using mytown.Services.Implementations;
 using mytown.Services.Interfaces;
+using System.Globalization;
 
 namespace mytown.Controllers
 {
@@ -121,5 +125,109 @@ namespace mytown.Controllers
 
             return Ok("Service updated successfully.");
         }
+
+
+        // ---------- Service enquiry ----------
+
+
+        [HttpGet("enquiry-form-data/{busRegId:int}/{serviceId:int}")]
+        public async Task<IActionResult> GetEnquiryFormData(
+           int busRegId, int serviceId)
+        {
+            var result = await _service.GetEnquiryFormDataAsync(
+                busRegId, serviceId);
+
+            if (result == null)
+                return NotFound(new { message = "Service or service profile not found." });
+
+            return Ok(result);
+        }
+
+        [HttpGet("enquiry-available-dates/{busRegId:int}/{serviceId:int}")]
+        public async Task<IActionResult> GetEnquiryAvailableDates(
+            int busRegId, int serviceId, int year, int month)
+        {
+            var result = await _service.GetEnquiryAvailableDatesAsync(
+                busRegId, serviceId, year, month);
+
+            if (result == null)
+                return NotFound(new { message = "Service or service profile not found." });
+
+            return Ok(result);
+        }
+
+
+        [HttpGet("enquiry-available-slots/{busRegId:int}/{serviceId:int}")]
+        public async Task<IActionResult> GetEnquiryAvailableSlots(
+            int busRegId, int serviceId, DateTime date)
+        {
+            var result = await _service.GetEnquiryAvailableSlotsAsync(
+                busRegId, serviceId, date);
+
+            if (result == null)
+                return NotFound(new { message = "Service or service profile not found." });
+
+            return Ok(result);
+        }
+
+        [HttpPost("add-service-enquiry")]
+        public async Task<IActionResult> AddServiceEnquiry(
+            [FromBody] CreateServiceEnquiryDto dto)
+        {
+            if (!ModelState.IsValid)
+                return BadRequest(ModelState);
+
+            var result = await _service.AddServiceEnquiryAsync(dto);
+
+            if (!result.Success)
+            {
+                return result.Error switch
+                {
+                    EnquiryError.NotFound => NotFound(result),
+                    EnquiryError.Conflict => Conflict(result),
+                    _ => BadRequest(result)
+                };
+            }
+
+            return Ok(result);
+        }
+
+        [HttpGet("enquiries/{busRegId:int}")]
+        public async Task<IActionResult> GetBusinessServiceEnquiries(
+    int busRegId,
+    [FromQuery] string? status,
+    [FromQuery] int? serviceId,
+    [FromQuery] string? serviceType)
+        {
+            var result = await _service.GetBusinessServiceEnquiriesAsync(
+                busRegId, status, serviceId, serviceType);
+
+            return Ok(result);
+        }
+
+        [HttpGet("shopper-enquiries/{shopperRegId:int}")]
+        public async Task<IActionResult> GetShopperServiceEnquiries(int shopperRegId)
+        {
+            var result = await _service.GetShopperServiceEnquiriesAsync(shopperRegId);
+            return Ok(result);
+        }
+
+        // PUT api/businessservices/respond-service-enquiry
+        [HttpPut("respond-service-enquiry")]
+        public async Task<IActionResult> RespondToServiceEnquiry([FromBody] RespondServiceEnquiryDto dto)
+        {
+            var result = await _service.RespondToServiceEnquiryAsync(dto);
+
+            if (result.Success)
+                return Ok(new { message = result.Message, enquiryId = result.EnquiryId });
+
+            return result.Error switch
+            {
+                EnquiryError.NotFound => NotFound(new { message = result.Message }),
+                EnquiryError.Conflict => Conflict(new { message = result.Message }),
+                _ => BadRequest(new { message = result.Message })
+            };
+        }
+
     }
 }

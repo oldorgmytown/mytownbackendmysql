@@ -22,7 +22,7 @@ namespace mytown.Services.Implementations
     {
         private const decimal FeeRate = 0m;   // platform fee removed
         private const decimal GstRate = 0m;   // GST removed
-        private const decimal PricePerDay = 10m; //changed from 500m to 10m for testing purposes
+        private const decimal PricePerDay = 10m; //chnaged from 500 to 10
         private static readonly HashSet<string> ValidTypes = new() { "offer", "product", "video", "store" };
 
         private readonly AppDbContext _db;
@@ -481,7 +481,7 @@ namespace mytown.Services.Implementations
                 throw new AdsException("Card payments are not configured on the server.");
 
             var price = Price(dto.DurationDays * PricePerDay);
-            var amountPaise = Convert.ToInt64(Math.Round(price.Total * 100m));
+            var amountPaise = Convert.ToInt64(Math.Round(price.Total * 100m)); 
 
             var entity = new AdPaymentOrder
             {

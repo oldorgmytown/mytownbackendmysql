@@ -23,6 +23,8 @@ namespace mytown.Models
         [Column("sender_order_id")]
         public int? SenderOrderId { get; set; }
 
+      
+
         [Required]
         [StringLength(20)]
         [Column("order_type")]
@@ -68,5 +70,11 @@ namespace mytown.Models
 
         [Column("updated_date")]
         public DateTime? UpdatedDate { get; set; }
+
+        [Column("order_transport_leg_id")]
+        public int? OrderTransportLegId { get; set; }
+
+        [Column("sender_order_leg_id")]
+        public int? SenderOrderLegId { get; set; }
     }
 }

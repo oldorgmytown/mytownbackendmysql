@@ -24,5 +24,31 @@ namespace mytown.DataAccess.Interfaces
 
         // edit service types
         Task<bool> UpdateServiceAsync(UpdateServiceDto dto);
+
+        // ---------- Service enquiry ----------
+
+        Task<Service?> GetEnquiryServiceAsync(int serviceId, int busRegId);
+
+        Task<ServiceProfile?> GetEnquiryProfileAsync(int busRegId, int busServId);
+
+        Task<List<ServiceBlockedSlot>> GetBlockedSlotsAsync(
+            int serviceProfileId, DateTime startDate, DateTime endDate);
+
+        Task<List<BookedSlotDto>> GetBookedSlotsAsync(
+            int serviceProfileId, DateTime startDate, DateTime endDate);
+
+        Task AddServiceEnquiryAsync(ServiceEnquiry enquiry);
+
+        Task<EnquiryNotificationInfo?> GetEnquiryNotificationInfoAsync(ServiceEnquiry enquiry);
+
+        Task<List<BusinessServiceEnquiryListDto>> GetBusinessServiceEnquiriesAsync(int busRegId);
+
+        Task<List<BusinessServiceEnquiryListDto>> GetShopperServiceEnquiriesAsync(int shopperRegId);
+
+        Task<ServiceEnquiry?> GetEnquiryByIdAsync(int enquiryId);     // tracked (will be updated)
+
+        Task SaveEnquiryResponseAsync(ServiceEnquiry enquiry, ServiceBlockedSlot? blockedSlot);
+
+        Task<ShopperContactDto?> GetShopperContactAsync(int shopperRegId);
     }
 }
