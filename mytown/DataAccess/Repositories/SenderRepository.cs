@@ -531,6 +531,70 @@ namespace mytown.DataAccess.Implementations
         //    }
         //    // changed as per transporetr columns - town, city, state, country
 
+        //    public async Task<SenderOrderSummaryDto> GetOrderSummaryAsync(
+        //SenderOrderSummaryRequestDto dto)
+        //    {
+        //        var order = await _context.SenderOrders
+        //            .FirstOrDefaultAsync(x => x.SenderOrderId == dto.SenderOrderId);
+
+        //        if (order == null)
+        //            throw new Exception("Order not found");
+
+        //        var sender = await _context.SenderRegisters
+        //            .FirstOrDefaultAsync(x => x.SenderRegId == order.SenderRegId);
+
+        //        var transporter = await _context.TransporterRegisters
+        //            .FirstOrDefaultAsync(x => x.TransporterRegId == dto.TransporterRegId);
+
+        //        var plan = await _context.TransporterTravelPlans
+        //            .FirstOrDefaultAsync(x => x.PlanId == dto.TransporterPlanId);
+
+        //        decimal transportCharge = order.TransporterCharges ??  0m;
+        //        decimal gstAmount = transportCharge * 0m; // changed to 0% GST as per new requirement
+        //        decimal totalAmount = transportCharge + gstAmount;
+
+        //        string startLocation =
+        //            $"{plan.StartTown}, {plan.StartCity}, {plan.StartState}, {plan.StartCountry}";
+
+        //        string destinationLocation =
+        //            $"{plan.DestinationTown}, {plan.DestinationCity}, {plan.DestinationState}, {plan.DestinationCountry}";
+
+        //        return new SenderOrderSummaryDto
+        //        {
+        //            ProductName = order.ProductName,
+        //            ProductCost = order.ProductCost,
+
+        //            PackageLength = order.PackageLength,
+        //            PackageWidth = order.PackageWidth,
+        //            PackageHeight = order.PackageHeight,
+        //            PackageWeight = order.PackageWeight,
+
+        //            SenderName = sender.SenderName,
+        //            SenderPhone = sender.PhoneNumber,
+
+        //            PickupAddress = order.PickupAddress,
+        //            PickupDate = order.PickupDate,
+        //            PickupTime = order.PickupTime,
+
+        //            ReceiverName = order.ReceiverName,
+        //            ReceiverPhone = order.ReceiverPhone,
+        //            ReceiverAddress = order.ReceiverAddress,
+
+        //            TransporterRegId = transporter.TransporterRegId,
+        //            TransporterName = transporter.TransporterName,
+        //            TransporterPhone = transporter.PhoneNumber,
+
+        //            VehicleType = plan.VehicleType,
+
+        //            StartLocation = startLocation,
+        //            Destination = destinationLocation,
+
+        //            TransportCharge = transportCharge,
+        //            GstAmount = gstAmount,
+        //            TotalAmount = totalAmount
+        //        };
+        //    }
+
         public async Task<SenderOrderSummaryDto> GetOrderSummaryAsync(
     SenderOrderSummaryRequestDto dto)
         {
@@ -543,21 +607,84 @@ namespace mytown.DataAccess.Implementations
             var sender = await _context.SenderRegisters
                 .FirstOrDefaultAsync(x => x.SenderRegId == order.SenderRegId);
 
-            var transporter = await _context.TransporterRegisters
-                .FirstOrDefaultAsync(x => x.TransporterRegId == dto.TransporterRegId);
+            // ✅ CHANGED: the chain of plans (1, 2 or 3 transporters) instead of one plan
+            List<TransporterTravelPlan> chain;
 
-            var plan = await _context.TransporterTravelPlans
-                .FirstOrDefaultAsync(x => x.PlanId == dto.TransporterPlanId);
+            if (dto.Hops != null && dto.Hops.Count > 1)
+            {
+                chain = await ValidateSenderChainAsync(order, dto.Hops);     // checked again on the server
+            }
+            else
+            {
+                // one transporter: as before
+                var singlePlan = await _context.TransporterTravelPlans
+                    .FirstOrDefaultAsync(x => x.PlanId == dto.TransporterPlanId);
 
-            decimal transportCharge = order.TransporterCharges ??  0m;
+                if (singlePlan == null)
+                    throw new Exception("Transporter plan not found");
+
+                chain = new List<TransporterTravelPlan> { singlePlan };
+            }
+
+            var firstPlan = chain.First();
+            var lastPlan = chain.Last();
+
+            // ✅ CHANGED: all the transporters of the chain (the first one is shown on the page)
+            int firstTransporterId = chain.Count > 1 ? firstPlan.TransporterRegId : dto.TransporterRegId;
+            var transporterIds = chain.Select(c => c.TransporterRegId).Append(firstTransporterId).Distinct().ToList();
+
+            var transporters = await _context.TransporterRegisters
+                .AsNoTracking()
+                .Where(t => transporterIds.Contains(t.TransporterRegId))
+                .ToListAsync();
+
+            var transporter = transporters.FirstOrDefault(t => t.TransporterRegId == firstTransporterId);
+
+            if (transporter == null)
+                throw new Exception("Transporter not found");
+
+            decimal transportCharge = order.TransporterCharges ?? 0m;
+
+            // ✅ NEW: 2 or 3 transporters = 50 per transporter, same as shown in matching
+            if (chain.Count > 1)
+            {
+                transportCharge = 50m * chain.Count;
+                order.TransporterCharges = transportCharge;
+            }
+
             decimal gstAmount = transportCharge * 0m; // changed to 0% GST as per new requirement
             decimal totalAmount = transportCharge + gstAmount;
 
-            string startLocation =
-                $"{plan.StartTown}, {plan.StartCity}, {plan.StartState}, {plan.StartCountry}";
+            // ✅ NEW: save one leg row per transporter (the summary can be opened again, so old rows are replaced)
+            var oldLegs = await _context.SenderOrderLegs
+                .Where(l => l.SenderOrderId == order.SenderOrderId)
+                .ToListAsync();
+            _context.SenderOrderLegs.RemoveRange(oldLegs);
 
-            string destinationLocation =
-                $"{plan.DestinationTown}, {plan.DestinationCity}, {plan.DestinationState}, {plan.DestinationCountry}";
+            decimal legCost = decimal.Round(transportCharge / chain.Count, 2);
+
+            _context.SenderOrderLegs.AddRange(chain.Select((p, i) => new SenderOrderLeg
+            {
+                SenderOrderId = order.SenderOrderId,
+                LegNumber = i + 1,
+                IsFinalLeg = i == chain.Count - 1,         // decided here, never by the app
+                TransporterPlanId = p.PlanId,
+                TransporterRegId = p.TransporterRegId,
+                FromPin = p.StartLocationPin,
+                ToPin = p.DestinationPin,
+                PlannedStart = p.StartDate,
+                PlannedArrival = p.ArrivalDate,
+                LegStatus = "Assigned",
+                HubStatus = "New order",
+                LegCost = legCost
+            }));
+
+            await _context.SaveChangesAsync();
+
+            string StartText(TransporterTravelPlan p) =>
+                $"{p.StartTown}, {p.StartCity}, {p.StartState}, {p.StartCountry}";
+            string DestText(TransporterTravelPlan p) =>
+                $"{p.DestinationTown}, {p.DestinationCity}, {p.DestinationState}, {p.DestinationCountry}";
 
             return new SenderOrderSummaryDto
             {
@@ -580,22 +707,103 @@ namespace mytown.DataAccess.Implementations
                 ReceiverPhone = order.ReceiverPhone,
                 ReceiverAddress = order.ReceiverAddress,
 
+                // first transporter (the page shows this one)
                 TransporterRegId = transporter.TransporterRegId,
                 TransporterName = transporter.TransporterName,
                 TransporterPhone = transporter.PhoneNumber,
 
-                VehicleType = plan.VehicleType,
+                VehicleType = firstPlan.VehicleType,
 
-                StartLocation = startLocation,
-                Destination = destinationLocation,
+                StartLocation = StartText(firstPlan),
+                Destination = DestText(lastPlan),          // ✅ CHANGED: the receiver's end, not the first hub
 
                 TransportCharge = transportCharge,
                 GstAmount = gstAmount,
-                TotalAmount = totalAmount
+                TotalAmount = totalAmount,
+
+                // ✅ NEW
+                HopCount = chain.Count,
+                Hops = chain.Select((p, i) =>
+                {
+                    var t = transporters.FirstOrDefault(x => x.TransporterRegId == p.TransporterRegId);
+                    return new SenderSummaryHopDto
+                    {
+                        LegNumber = i + 1,
+                        IsFinalLeg = i == chain.Count - 1,
+                        TransporterRegId = p.TransporterRegId,
+                        TransporterName = t?.TransporterName ?? "",
+                        TransporterPhone = t?.PhoneNumber,
+                        VehicleType = p.VehicleType,
+                        StartLocation = StartText(p),
+                        Destination = DestText(p),
+                        StartDate = p.StartDate,
+                        ArrivalDate = p.ArrivalDate
+                    };
+                }).ToList()
             };
         }
 
+        // ✅ NEW helper: checks the hops sent by the app (same rules as the sender matching)
+        private async Task<List<TransporterTravelPlan>> ValidateSenderChainAsync(
+            SenderOrder order, List<SelectedHopRequestDto> hops)
+        {
+            var ids = hops.OrderBy(h => h.LegNumber).Select(h => h.TransporterPlanId).ToList();
 
+            if (ids.Count > 3 || ids.Any(id => id <= 0) || ids.Distinct().Count() != ids.Count)
+                throw new Exception("Invalid transporter route selected.");
+
+            var pickupTime = DateTime.ParseExact(order.PickupTime, "h:mm tt",
+                System.Globalization.CultureInfo.InvariantCulture).TimeOfDay;
+            var pickupDateTime = order.PickupDate.Date.Add(pickupTime);
+            decimal weight = order.PackageWeight ?? 0m;
+
+            // every plan must still be open, start after the pickup time, fit the weight and the item type
+            var plans = await _context.TransporterTravelPlans
+                .AsNoTracking()
+                .Where(p => ids.Contains(p.PlanId)
+                         && p.IsActive
+                         && p.PlanStatus == "Available"
+                         && p.StartDate >= pickupDateTime
+                         && p.MaxWeightKg >= weight
+                         && (!order.IsFragile || p.AcceptsFragile)
+                         && (!order.IsPerishable || p.AcceptsPerishable))
+                .ToListAsync();
+
+            if (plans.Count != ids.Count)
+                throw new Exception("Selected transporters are no longer available.");
+
+            var chain = ids.Select(id => plans.First(p => p.PlanId == id)).ToList();
+
+            // if the app sent a transporter id for a hop, it must belong to that plan
+            foreach (var hop in hops)
+            {
+                if (hop.TransporterRegId.HasValue && hop.TransporterRegId.Value > 0)
+                {
+                    var plan = chain.First(p => p.PlanId == hop.TransporterPlanId);
+                    if (plan.TransporterRegId != hop.TransporterRegId.Value)
+                        throw new Exception("Selected transporter route is no longer valid.");
+                }
+            }
+
+            // the chain must start at the pickup pincode and end at the receiver pincode
+            if (chain.First().StartLocationPin != order.PickupPincode ||
+                chain.Last().DestinationPin != order.ReceiverPincode)
+                throw new Exception("Selected transporters do not match the pickup and delivery locations.");
+
+            // each next plan starts where the previous ends, after it arrives, by a different transporter
+            for (int i = 1; i < chain.Count; i++)
+            {
+                var prev = chain[i - 1];
+                var next = chain[i];
+
+                if (next.StartLocationPin != prev.DestinationPin
+                    || next.StartDate < prev.ArrivalDate
+                    || next.TransporterRegId == prev.TransporterRegId)
+                    throw new Exception("Selected transporter route is no longer valid.");
+            }
+
+            return chain;
+        }
         // select transporter
         public async Task<bool> SelectTransporterAsync(
     SelectTransporterDto dto)
@@ -721,8 +929,8 @@ var plan =
         // sender package delivery status
 
         public async Task<bool>
-        UpdateSenderPackageDeliveryStatusAsync(
-            UpdateSenderPackageDeliveryStatusDto dto)
+UpdateSenderPackageDeliveryStatusAsync(
+    UpdateSenderPackageDeliveryStatusDto dto)
         {
             var order =
                 await _context.SenderOrders
@@ -737,13 +945,52 @@ var plan =
                 throw new Exception(
                     "Transporter not assigned");
 
-            if (order.DeliveryStatus ==
-                dto.DeliveryStatus)
-                throw new Exception(
-                    "Status already updated");
+            var legs = await _context.SenderOrderLegs
+                .Where(l => l.SenderOrderId == dto.SenderOrderId)
+                .OrderBy(l => l.LegNumber)
+                .ToListAsync();
 
-            order.DeliveryStatus =
-                dto.DeliveryStatus;
+            // hub status words saved on the legs
+            string? LegHubStatus(string status) =>
+                status.Equals("Package Reached Hub", StringComparison.OrdinalIgnoreCase) ? "Reached hub" :
+                status.Equals("Handed Over", StringComparison.OrdinalIgnoreCase) ? "Handed over" :
+                null;
+
+            int transporterToNotify = order.TransporterRegId.Value;
+
+            if (legs.Count <= 1)
+            {
+                // one transporter: exactly as today (plus the leg row, if there is one)
+                if (order.DeliveryStatus == dto.DeliveryStatus)
+                    throw new Exception("Status already updated");
+
+                order.DeliveryStatus = dto.DeliveryStatus;
+
+                var onlyLeg = legs.FirstOrDefault();
+                var hubWord = LegHubStatus(dto.DeliveryStatus);
+                if (onlyLeg != null && hubWord != null)
+                    onlyLeg.HubStatus = hubWord;
+            }
+            else
+            {
+                // several transporters: the package is at the hub where the last delivered leg ended,
+                // so the leg that picks up from this hub is the first one that is not Delivered yet
+                var pickupLeg = legs.FirstOrDefault(l => l.LegStatus != "Delivered") ?? legs.Last();
+
+                var hubWord = LegHubStatus(dto.DeliveryStatus);
+                if (hubWord == null)
+                    throw new Exception("Only hub statuses can be set here for a shipment with several transporters.");
+
+                if (pickupLeg.HubStatus == hubWord)
+                    throw new Exception("Status already updated");
+
+                pickupLeg.HubStatus = hubWord;
+                transporterToNotify = pickupLeg.TransporterRegId;     // the transporter who picks up from this hub
+
+                // the origin hub also keeps the order's main status, as today
+                if (pickupLeg.LegNumber == 1)
+                    order.DeliveryStatus = dto.DeliveryStatus;
+            }
 
             _context.SenderDBNotifications.Add(
                 new SenderDBNotifications
@@ -767,7 +1014,7 @@ var plan =
                 new TransporterDBNotifications
                 {
                     TransporterRegId =
-                        order.TransporterRegId.Value,
+                        transporterToNotify,
 
                     Title =
                         "Shipment Status Updated",
@@ -785,6 +1032,71 @@ var plan =
 
             return true;
         }
+        //public async Task<bool>
+        //UpdateSenderPackageDeliveryStatusAsync(
+        //    UpdateSenderPackageDeliveryStatusDto dto)
+        //{
+        //    var order =
+        //        await _context.SenderOrders
+        //        .FirstOrDefaultAsync(x =>
+        //            x.SenderOrderId ==
+        //            dto.SenderOrderId);
+
+        //    if (order == null)
+        //        throw new Exception("Order not found");
+
+        //    if (!order.TransporterRegId.HasValue)
+        //        throw new Exception(
+        //            "Transporter not assigned");
+
+        //    if (order.DeliveryStatus ==
+        //        dto.DeliveryStatus)
+        //        throw new Exception(
+        //            "Status already updated");
+
+        //    order.DeliveryStatus =
+        //        dto.DeliveryStatus;
+
+        //    _context.SenderDBNotifications.Add(
+        //        new SenderDBNotifications
+        //        {
+        //            SenderRegId =
+        //                order.SenderRegId,
+
+        //            Title =
+        //                "Shipment Status Updated",
+
+        //            Message =
+        //                $"Your shipment #{order.SenderOrderId} is now {dto.DeliveryStatus}.",
+
+        //            IsRead = false,
+
+        //            CreatedDate =
+        //                DateTime.UtcNow
+        //        });
+
+        //    _context.TransporterDBNotifications.Add(
+        //        new TransporterDBNotifications
+        //        {
+        //            TransporterRegId =
+        //                order.TransporterRegId.Value,
+
+        //            Title =
+        //                "Shipment Status Updated",
+
+        //            Message =
+        //                $"Shipment #{order.SenderOrderId} status updated to {dto.DeliveryStatus}.",
+
+        //            IsRead = false,
+
+        //            CreatedDate =
+        //                DateTime.UtcNow
+        //        });
+
+        //    await _context.SaveChangesAsync();
+
+        //    return true;
+        //}
 
         // update notifications
 
@@ -1089,6 +1401,15 @@ GetAddressesBySenderIdAsync(int senderRegId)
         {
             return await _context.SenderOrderPayments
                 .FirstOrDefaultAsync(p => p.StripePaymentIntentId == paymentId);
+        }
+
+        public async Task<List<SenderOrderLeg>> GetLegsBySenderOrderIdAsync(int senderOrderId)
+        {
+            return await _context.SenderOrderLegs
+                .AsNoTracking()
+                .Where(l => l.SenderOrderId == senderOrderId)
+                .OrderBy(l => l.LegNumber)
+                .ToListAsync();
         }
     }
 

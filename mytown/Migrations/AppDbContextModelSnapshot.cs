@@ -1870,6 +1870,10 @@ namespace mytown.Migrations
                         .HasColumnType("longtext")
                         .HasColumnName("hub_status");
 
+                    b.Property<int>("LegNumber")
+                        .HasColumnType("int")
+                        .HasColumnName("leg_number");
+
                     b.Property<bool>("PackageHandedOver")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("package_handed_over");
@@ -3347,6 +3351,84 @@ namespace mytown.Migrations
                     b.ToTable("sender_orders");
                 });
 
+            modelBuilder.Entity("mytown.Models.SenderOrderLeg", b =>
+                {
+                    b.Property<int>("SenderOrderLegId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasColumnName("sender_order_leg_id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("SenderOrderLegId"));
+
+                    b.Property<DateTime?>("DeliveredAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("delivered_at");
+
+                    b.Property<string>("FromPin")
+                        .IsRequired()
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("from_pin");
+
+                    b.Property<string>("HubStatus")
+                        .IsRequired()
+                        .HasColumnType("varchar(50)")
+                        .HasColumnName("hub_status");
+
+                    b.Property<bool>("IsFinalLeg")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("is_final_leg");
+
+                    b.Property<bool>("IsPaid")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("is_paid");
+
+                    b.Property<decimal>("LegCost")
+                        .HasColumnType("decimal(10,2)")
+                        .HasColumnName("leg_cost");
+
+                    b.Property<int>("LegNumber")
+                        .HasColumnType("int")
+                        .HasColumnName("leg_number");
+
+                    b.Property<string>("LegStatus")
+                        .IsRequired()
+                        .HasColumnType("varchar(50)")
+                        .HasColumnName("leg_status");
+
+                    b.Property<DateTime?>("PaidAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("paid_at");
+
+                    b.Property<DateTime>("PlannedArrival")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("planned_arrival");
+
+                    b.Property<DateTime>("PlannedStart")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("planned_start");
+
+                    b.Property<int>("SenderOrderId")
+                        .HasColumnType("int")
+                        .HasColumnName("sender_order_id");
+
+                    b.Property<string>("ToPin")
+                        .IsRequired()
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("to_pin");
+
+                    b.Property<int>("TransporterPlanId")
+                        .HasColumnType("int")
+                        .HasColumnName("transporter_plan_id");
+
+                    b.Property<int>("TransporterRegId")
+                        .HasColumnType("int")
+                        .HasColumnName("transporter_reg_id");
+
+                    b.HasKey("SenderOrderLegId");
+
+                    b.ToTable("sender_order_legs");
+                });
+
             modelBuilder.Entity("mytown.Models.SenderOrderPayment", b =>
                 {
                     b.Property<int>("SenderPaymentId")
@@ -3597,6 +3679,10 @@ namespace mytown.Migrations
                     b.Property<TimeSpan?>("EndTime")
                         .HasColumnType("time(6)")
                         .HasColumnName("end_time");
+
+                    b.Property<int?>("EnquiryId")
+                        .HasColumnType("int")
+                        .HasColumnName("enquiry_id");
 
                     b.Property<string>("Reason")
                         .HasMaxLength(255)
@@ -4838,6 +4924,10 @@ namespace mytown.Migrations
                     b.Property<int?>("SenderOrderId")
                         .HasColumnType("int")
                         .HasColumnName("sender_order_id");
+
+                    b.Property<int?>("SenderOrderLegId")
+                        .HasColumnType("int")
+                        .HasColumnName("sender_order_leg_id");
 
                     b.Property<string>("Status")
                         .IsRequired()

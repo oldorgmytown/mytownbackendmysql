@@ -539,11 +539,90 @@ namespace mytown.DataAccess.Repositories
             return "New";
         }
 
+        //public async Task<SenderVerificationDto> SaveSenderVerificationAsync(
+        //    int senderOrderId, SaveHubVerificationDto dto)
+        //{
+        //    var v = await _context.HubSenderOrderVerifications
+        //        .FirstOrDefaultAsync(x => x.SenderOrderId == senderOrderId);
+
+        //    if (v == null)
+        //    {
+        //        v = new HubSenderOrderVerification
+        //        {
+        //            SenderOrderId = senderOrderId,
+        //            HubId = dto.HubId,
+        //            CreatedAt = DateTime.UtcNow
+        //        };
+        //        _context.HubSenderOrderVerifications.Add(v);
+        //    }
+
+        //    v.PackageVerified = dto.PackageVerified;
+        //    v.SecurityCheck = dto.SecurityCheck;
+        //    v.TravelPlanVerified = dto.TravelPlanVerified;
+        //    v.TransporterVerified = dto.TransporterVerified;
+        //    v.PackageHandedOver = dto.PackageHandedOver;
+        //    v.Remarks = dto.Remarks;
+
+        //    v.HubStatus = GetSenderHubStatus(v);   // stored in hub_status
+        //    v.UpdatedAt = DateTime.UtcNow;
+
+        //    // Keep sender_orders.delivery_status in step with the hub status
+        //    var senderOrder = await _context.SenderOrders
+        //        .FirstOrDefaultAsync(s => s.SenderOrderId == senderOrderId);
+
+        //    if (senderOrder != null && v.HubStatus != "New")
+        //    {
+        //        senderOrder.DeliveryStatus = v.HubStatus;
+        //    }
+
+        //    await _context.SaveChangesAsync();
+        //    return ToSenderDto(v);
+        //}
+
+        //private static SenderVerificationDto ToSenderDto(HubSenderOrderVerification v) => new()
+        //{
+        //    VerificationId = v.VerificationId,
+        //    SenderOrderId = v.SenderOrderId,
+        //    HubId = v.HubId,
+        //    PackageVerified = v.PackageVerified,
+        //    SecurityCheck = v.SecurityCheck,
+        //    TravelPlanVerified = v.TravelPlanVerified,
+        //    TransporterVerified = v.TransporterVerified,
+        //    PackageHandedOver = v.PackageHandedOver,
+        //    Remarks = v.Remarks,
+        //    UpdatedAt = v.UpdatedAt,
+        //    HubStatus = v.HubStatus
+        //};
+
         public async Task<SenderVerificationDto> SaveSenderVerificationAsync(
-            int senderOrderId, SaveHubVerificationDto dto)
+    int senderOrderId, SaveHubVerificationDto dto)
         {
+            // ✅ NEW: which hub is this? stage = number of the last non-final leg that is Delivered (0 = origin hub)
+            var legs = await _context.SenderOrderLegs
+                .Where(l => l.SenderOrderId == senderOrderId)
+                .OrderBy(l => l.LegNumber)
+                .ToListAsync();
+
+            var deliveredMiddleLeg = legs.LastOrDefault(l => !l.IsFinalLeg && l.LegStatus == "Delivered");
+            int stage = deliveredMiddleLeg?.LegNumber ?? 0;
+
+            // with several transporters only the hub where the package really is may verify it
+            if (legs.Count > 1)
+            {
+                string expectedPin = stage == 0 ? legs.First().FromPin : deliveredMiddleLeg!.ToPin;
+
+                var thisHubPin = await _context.HubDetails
+                    .Where(h => h.HubId == dto.HubId)
+                    .Select(h => h.Pin)
+                    .FirstOrDefaultAsync();
+
+                if (string.IsNullOrWhiteSpace(thisHubPin) || thisHubPin.Trim() != expectedPin.Trim())
+                    throw new InvalidOperationException("This package is not at your hub yet.");
+            }
+
+            // ✅ changed: this hub's own verification row (sender order + stage)
             var v = await _context.HubSenderOrderVerifications
-                .FirstOrDefaultAsync(x => x.SenderOrderId == senderOrderId);
+                .FirstOrDefaultAsync(x => x.SenderOrderId == senderOrderId && x.LegNumber == stage);
 
             if (v == null)
             {
@@ -551,6 +630,7 @@ namespace mytown.DataAccess.Repositories
                 {
                     SenderOrderId = senderOrderId,
                     HubId = dto.HubId,
+                    LegNumber = stage,
                     CreatedAt = DateTime.UtcNow
                 };
                 _context.HubSenderOrderVerifications.Add(v);
@@ -566,24 +646,43 @@ namespace mytown.DataAccess.Repositories
             v.HubStatus = GetSenderHubStatus(v);   // stored in hub_status
             v.UpdatedAt = DateTime.UtcNow;
 
-            // Keep sender_orders.delivery_status in step with the hub status
-            var senderOrder = await _context.SenderOrders
-                .FirstOrDefaultAsync(s => s.SenderOrderId == senderOrderId);
+            // ✅ NEW: the hub status goes on the leg that picks up from THIS hub (leg number = stage + 1)
+            var pickupLeg = legs.FirstOrDefault(l => l.LegNumber == stage + 1);
 
-            if (senderOrder != null && v.HubStatus != "New")
+            if (pickupLeg != null)
             {
-                senderOrder.DeliveryStatus = v.HubStatus;
+                pickupLeg.HubStatus = v.HubStatus switch
+                {
+                    "Package Reached Hub" => "Reached hub",
+                    "Handed Over" => "Handed over",
+                    _ => pickupLeg.HubStatus
+                };
+            }
+
+            // Keep sender_orders.delivery_status in step with the hub status
+            // ✅ changed: the ORIGIN hub only. Later hubs do not touch the order's main status.
+            if (stage == 0)
+            {
+                var senderOrder = await _context.SenderOrders
+                    .FirstOrDefaultAsync(s => s.SenderOrderId == senderOrderId);
+
+                if (senderOrder != null && v.HubStatus != "New")
+                {
+                    senderOrder.DeliveryStatus = v.HubStatus;
+                }
             }
 
             await _context.SaveChangesAsync();
             return ToSenderDto(v);
         }
 
+
         private static SenderVerificationDto ToSenderDto(HubSenderOrderVerification v) => new()
         {
             VerificationId = v.VerificationId,
             SenderOrderId = v.SenderOrderId,
             HubId = v.HubId,
+            LegNumber = v.LegNumber,                 // new
             PackageVerified = v.PackageVerified,
             SecurityCheck = v.SecurityCheck,
             TravelPlanVerified = v.TravelPlanVerified,
@@ -593,8 +692,6 @@ namespace mytown.DataAccess.Repositories
             UpdatedAt = v.UpdatedAt,
             HubStatus = v.HubStatus
         };
-
-
         public async Task<HubStoreOrderDetailsDto?> GetStoreOrderDetailsAsync(int storeOrderId)
         {
             // ✅ NEW: which leg picks up from the package's current hub?
@@ -758,158 +855,319 @@ namespace mytown.DataAccess.Repositories
         //        join b in _context.BusinessRegisters on so.StoreId equals b.BusRegId
         //        join t in _context.TransporterRegisters on sd.TransporterRegId equals t.TransporterRegId
 
-            //        join tp in _context.TransporterTravelPlans
-            //            on sd.TransporterPlanId equals tp.PlanId into tpGroup
-            //        from tp in tpGroup.DefaultIfEmpty()
+        //        join tp in _context.TransporterTravelPlans
+        //            on sd.TransporterPlanId equals tp.PlanId into tpGroup
+        //        from tp in tpGroup.DefaultIfEmpty()
 
-            //        where sd.StoreOrderId == storeOrderId && sd.TransporterRegId != null
-            //        select new
-            //        {
-            //            so.StoreOrderId,
-            //            so.OrderId,
-            //            so.Storeorder_Status,
+        //        where sd.StoreOrderId == storeOrderId && sd.TransporterRegId != null
+        //        select new
+        //        {
+        //            so.StoreOrderId,
+        //            so.OrderId,
+        //            so.Storeorder_Status,
 
-            //            b.BusRegId,
-            //            b.BusinessName,
-            //            b.Address1,
-            //            b.Address2,
-            //            b.Town,
-            //            b.BusinessCity,
-            //            b.BusinessState,
-            //            b.PostalCode,
-            //            b.BusMobileNo,
+        //            b.BusRegId,
+        //            b.BusinessName,
+        //            b.Address1,
+        //            b.Address2,
+        //            b.Town,
+        //            b.BusinessCity,
+        //            b.BusinessState,
+        //            b.PostalCode,
+        //            b.BusMobileNo,
 
-            //            t.TransporterRegId,
-            //            t.TransporterName,
-            //            t.Address,
-            //            TransporterTown = t.Town,
-            //            TransporterCity = t.City,
-            //            TransporterState = t.State,
-            //            TransporterPostal = t.PostalCode,
-            //            t.PhoneNumber,
-            //            TransporterEmail = t.Email,
-            //            t.Status,
+        //            t.TransporterRegId,
+        //            t.TransporterName,
+        //            t.Address,
+        //            TransporterTown = t.Town,
+        //            TransporterCity = t.City,
+        //            TransporterState = t.State,
+        //            TransporterPostal = t.PostalCode,
+        //            t.PhoneNumber,
+        //            TransporterEmail = t.Email,
+        //            t.Status,
 
-            //            PlanStartDate = tp != null ? tp.StartDate : (DateTime?)null,
-            //            PlanArrivalDate = tp != null ? tp.ArrivalDate : (DateTime?)null,
-            //            DestTown = tp != null ? tp.DestinationTown : null,
-            //            DestCity = tp != null ? tp.DestinationCity : null,
-            //            DestState = tp != null ? tp.DestinationState : null,
-            //            DestCountry = tp != null ? tp.DestinationCountry : null,
-            //            DestPin = tp != null ? tp.DestinationPin : null,
-            //            VehicleName = tp != null ? tp.VehicleName : null,
-            //            VehicleReg = tp != null ? tp.VehicleRegistration : null,
-            //            VehicleType = tp != null ? tp.VehicleType : null,
+        //            PlanStartDate = tp != null ? tp.StartDate : (DateTime?)null,
+        //            PlanArrivalDate = tp != null ? tp.ArrivalDate : (DateTime?)null,
+        //            DestTown = tp != null ? tp.DestinationTown : null,
+        //            DestCity = tp != null ? tp.DestinationCity : null,
+        //            DestState = tp != null ? tp.DestinationState : null,
+        //            DestCountry = tp != null ? tp.DestinationCountry : null,
+        //            DestPin = tp != null ? tp.DestinationPin : null,
+        //            VehicleName = tp != null ? tp.VehicleName : null,
+        //            VehicleReg = tp != null ? tp.VehicleRegistration : null,
+        //            VehicleType = tp != null ? tp.VehicleType : null,
 
-            //            // Start location = hub whose pin matches the store pincode
-            //            Hub = _context.HubDetails
-            //                .Where(h => h.Pin == b.PostalCode)
-            //                .Select(h => new { h.HubName, h.City, h.State })
-            //                .FirstOrDefault(),
+        //            // Start location = hub whose pin matches the store pincode
+        //            Hub = _context.HubDetails
+        //                .Where(h => h.Pin == b.PostalCode)
+        //                .Select(h => new { h.HubName, h.City, h.State })
+        //                .FirstOrDefault(),
 
-            //            Package = _context.ShippingPackageDetails
-            //                .Where(p => p.StoreOrderId == so.StoreOrderId)
-            //                .Select(p => new PackageDetailsDto
-            //                {
-            //                    Length = p.PackageLength,
-            //                    Width = p.PackageWidth,
-            //                    Height = p.PackageHeight,
-            //                    DimensionUnit = p.DimensionUnit,
-            //                    Weight = p.PackageWeight,
-            //                    WeightUnit = p.WeightUnit
-            //                })
-            //                .FirstOrDefault()
-            //        }
-            //    ).AsNoTracking().FirstOrDefaultAsync();
+        //            Package = _context.ShippingPackageDetails
+        //                .Where(p => p.StoreOrderId == so.StoreOrderId)
+        //                .Select(p => new PackageDetailsDto
+        //                {
+        //                    Length = p.PackageLength,
+        //                    Width = p.PackageWidth,
+        //                    Height = p.PackageHeight,
+        //                    DimensionUnit = p.DimensionUnit,
+        //                    Weight = p.PackageWeight,
+        //                    WeightUnit = p.WeightUnit
+        //                })
+        //                .FirstOrDefault()
+        //        }
+        //    ).AsNoTracking().FirstOrDefaultAsync();
 
-            //    if (r == null)
-            //        return null;
+        //    if (r == null)
+        //        return null;
 
-            //    var v = await _context.HubStoreOrderVerifications
-            //        .AsNoTracking()
-            //        .FirstOrDefaultAsync(x => x.StoreOrderId == storeOrderId);
+        //    var v = await _context.HubStoreOrderVerifications
+        //        .AsNoTracking()
+        //        .FirstOrDefaultAsync(x => x.StoreOrderId == storeOrderId);
 
-            //    return new HubStoreOrderDetailsDto
-            //    {
-            //        StoreOrderId = r.StoreOrderId,
-            //        OrderId = r.OrderId,
-            //        OrderStatus =
-            //            r.Storeorder_Status == "Pending" ? "New" :
-            //            r.Storeorder_Status == "Delivered" ? "Completed" : "In Progress",
-            //        HubStatus = (v != null && v.PackageHandedOver) ? "Handed Over" : "New",
+        //    return new HubStoreOrderDetailsDto
+        //    {
+        //        StoreOrderId = r.StoreOrderId,
+        //        OrderId = r.OrderId,
+        //        OrderStatus =
+        //            r.Storeorder_Status == "Pending" ? "New" :
+        //            r.Storeorder_Status == "Delivered" ? "Completed" : "In Progress",
+        //        HubStatus = (v != null && v.PackageHandedOver) ? "Handed Over" : "New",
 
-            //        Package = r.Package,
+        //        Package = r.Package,
 
-            //        Business = new BusinessDetailsDto
-            //        {
-            //            StoreId = r.BusRegId,
-            //            StoreName = r.BusinessName,
-            //            Address = string.Join(", ", new[] { r.Address1, r.Address2, r.Town, r.BusinessCity, r.BusinessState }
-            //                          .Where(s => !string.IsNullOrWhiteSpace(s)))
-            //                      + (string.IsNullOrEmpty(r.PostalCode) ? "" : " " + r.PostalCode),
-            //            Phone = r.BusMobileNo
-            //        },
+        //        Business = new BusinessDetailsDto
+        //        {
+        //            StoreId = r.BusRegId,
+        //            StoreName = r.BusinessName,
+        //            Address = string.Join(", ", new[] { r.Address1, r.Address2, r.Town, r.BusinessCity, r.BusinessState }
+        //                          .Where(s => !string.IsNullOrWhiteSpace(s)))
+        //                      + (string.IsNullOrEmpty(r.PostalCode) ? "" : " " + r.PostalCode),
+        //            Phone = r.BusMobileNo
+        //        },
 
-            //        Transporter = new TransporterDetailsDto
-            //        {
-            //            TransporterRegId = r.TransporterRegId,
-            //            TransporterName = r.TransporterName,
-            //            Address = string.Join(", ", new[] { r.Address, r.TransporterTown, r.TransporterCity, r.TransporterState }
-            //                          .Where(s => !string.IsNullOrWhiteSpace(s)))
-            //                      + (string.IsNullOrEmpty(r.TransporterPostal) ? "" : " - " + r.TransporterPostal),
-            //            Phone = r.PhoneNumber,
-            //            Email = r.TransporterEmail,
-            //            Status = r.Status
-            //        },
+        //        Transporter = new TransporterDetailsDto
+        //        {
+        //            TransporterRegId = r.TransporterRegId,
+        //            TransporterName = r.TransporterName,
+        //            Address = string.Join(", ", new[] { r.Address, r.TransporterTown, r.TransporterCity, r.TransporterState }
+        //                          .Where(s => !string.IsNullOrWhiteSpace(s)))
+        //                      + (string.IsNullOrEmpty(r.TransporterPostal) ? "" : " - " + r.TransporterPostal),
+        //            Phone = r.PhoneNumber,
+        //            Email = r.TransporterEmail,
+        //            Status = r.Status
+        //        },
 
-            //        Travel = new TravelDetailsDto
-            //        {
-            //            StartLocationName = r.Hub?.HubName,
-            //            StartLocationAddress = r.Hub == null ? null : $"{r.Hub.City}, {r.Hub.State}",
+        //        Travel = new TravelDetailsDto
+        //        {
+        //            StartLocationName = r.Hub?.HubName,
+        //            StartLocationAddress = r.Hub == null ? null : $"{r.Hub.City}, {r.Hub.State}",
 
-            //            DestinationTown = r.DestTown,
-            //            DestinationCity = r.DestCity,
-            //            DestinationState = r.DestState,
-            //            DestinationCountry = r.DestCountry,
-            //            DestinationPin = r.DestPin,
+        //            DestinationTown = r.DestTown,
+        //            DestinationCity = r.DestCity,
+        //            DestinationState = r.DestState,
+        //            DestinationCountry = r.DestCountry,
+        //            DestinationPin = r.DestPin,
 
-            //            StartDate = r.PlanStartDate,
-            //            EtaDate = r.PlanArrivalDate,
+        //            StartDate = r.PlanStartDate,
+        //            EtaDate = r.PlanArrivalDate,
 
-            //            VehicleName = r.VehicleName,
-            //            VehicleNumber = r.VehicleReg,
-            //            VehicleType = r.VehicleType
-            //        },
+        //            VehicleName = r.VehicleName,
+        //            VehicleNumber = r.VehicleReg,
+        //            VehicleType = r.VehicleType
+        //        },
 
-            //        Checklist = new ChecklistDto
-            //        {
-            //            PackageVerified = v?.PackageVerified ?? false,
-            //            SecurityCheck = v?.SecurityCheck ?? false,
-            //            TravelPlanVerified = v?.TravelPlanVerified ?? false,
-            //            TransporterVerified = v?.TransporterVerified ?? false,
-            //            PackageHandedOver = v?.PackageHandedOver ?? false
-            //        }
-            //    };
+        //        Checklist = new ChecklistDto
+        //        {
+        //            PackageVerified = v?.PackageVerified ?? false,
+        //            SecurityCheck = v?.SecurityCheck ?? false,
+        //            TravelPlanVerified = v?.TravelPlanVerified ?? false,
+        //            TransporterVerified = v?.TransporterVerified ?? false,
+        //            PackageHandedOver = v?.PackageHandedOver ?? false
+        //        }
+        //    };
 
 
-            //}
+        //}
+
+        //public async Task<HubSenderOrderDetailsDto?> GetSenderOrderDetailsAsync(int senderOrderId)
+        //{
+        //    var r = await (
+        //        from so in _context.SenderOrders
+        //        join s in _context.SenderRegisters on so.SenderRegId equals s.SenderRegId
+        //        join t in _context.TransporterRegisters on so.TransporterRegId.Value equals t.TransporterRegId
+
+        //        join tp in _context.TransporterTravelPlans
+        //            on so.TransporterPlanId equals tp.PlanId into tpGroup
+        //        from tp in tpGroup.DefaultIfEmpty()
+
+        //        where so.SenderOrderId == senderOrderId && so.TransporterRegId != null
+        //        select new
+        //        {
+        //            so.SenderOrderId,
+        //            so.DeliveryStatus,
+
+        //            // Package (from sender_orders)
+        //            so.PackageLength,
+        //            so.PackageWidth,
+        //            so.PackageHeight,
+        //            so.PackageWeight,
+
+        //            // Sender (from sender register)
+        //            SenderId = s.SenderRegId,
+        //            SenderName = s.SenderName,
+        //            SenderAddr = s.Address,
+        //            SenderTown = s.Town,
+        //            SenderCity = s.City,
+        //            SenderState = s.State,
+        //            SenderPostal = s.PostalCode,
+        //            SenderPhone = s.PhoneNumber,
+        //            SenderEmail = s.Email,
+
+        //            // Transporter
+        //            TransporterId = t.TransporterRegId,
+        //            TransporterName = t.TransporterName,
+        //            TransporterAddr = t.Address,
+        //            TransporterTown = t.Town,
+        //            TransporterCity = t.City,
+        //            TransporterState = t.State,
+        //            TransporterPostal = t.PostalCode,
+        //            TransporterPhone = t.PhoneNumber,
+        //            TransporterEmail = t.Email,
+        //            TransporterStatus = t.Status,
+
+        //            // Travel plan
+        //            PlanStartDate = tp != null ? tp.StartDate : (DateTime?)null,
+        //            PlanArrivalDate = tp != null ? tp.ArrivalDate : (DateTime?)null,
+        //            DestTown = tp != null ? tp.DestinationTown : null,
+        //            DestCity = tp != null ? tp.DestinationCity : null,
+        //            DestState = tp != null ? tp.DestinationState : null,
+        //            DestCountry = tp != null ? tp.DestinationCountry : null,
+        //            DestPin = tp != null ? tp.DestinationPin : null,
+        //            VehicleName = tp != null ? tp.VehicleName : null,
+        //            VehicleReg = tp != null ? tp.VehicleRegistration : null,
+        //            VehicleType = tp != null ? tp.VehicleType : null,
+
+        //            // Start location = assigned hub (pin matches pickup pincode)
+        //            Hub = _context.HubDetails
+        //                .Where(h => h.Pin == so.PickupPincode)
+        //                .Select(h => new { h.HubName, h.City, h.State })
+        //                .FirstOrDefault()
+        //        }
+        //    ).AsNoTracking().FirstOrDefaultAsync();
+
+        //    if (r == null)
+        //        return null;
+
+        //    var v = await _context.HubSenderOrderVerifications
+        //        .AsNoTracking()
+        //        .FirstOrDefaultAsync(x => x.SenderOrderId == senderOrderId);
+
+        //    return new HubSenderOrderDetailsDto
+        //    {
+        //        SenderOrderId = r.SenderOrderId,
+        //        OrderStatus =
+        //            r.DeliveryStatus == "Pending" ? "New" :
+        //            r.DeliveryStatus == "Delivered" ? "Completed" : "In Progress",
+        //        HubStatus = (v != null && v.PackageHandedOver) ? "Handed Over" : "New",
+
+        //        Package = new PackageDetailsDto
+        //        {
+        //            Length = r.PackageLength,
+        //            Width = r.PackageWidth,
+        //            Height = r.PackageHeight,
+        //            DimensionUnit = "cm",
+        //            Weight = r.PackageWeight,
+        //            WeightUnit = "kg"
+        //        },
+
+        //        Sender = new SenderDetailsDto
+        //        {
+        //            SenderRegId = r.SenderId,
+        //            SenderName = r.SenderName,
+        //            Address = string.Join(", ", new[] { r.SenderAddr, r.SenderTown, r.SenderCity, r.SenderState }
+        //                          .Where(x => !string.IsNullOrWhiteSpace(x)))
+        //                      + (string.IsNullOrEmpty(r.SenderPostal) ? "" : " " + r.SenderPostal),
+        //            Phone = r.SenderPhone,
+        //            Email = r.SenderEmail
+        //        },
+
+        //        Transporter = new TransporterDetailsDto
+        //        {
+        //            TransporterRegId = r.TransporterId,
+        //            TransporterName = r.TransporterName,
+        //            Address = string.Join(", ", new[] { r.TransporterAddr, r.TransporterTown, r.TransporterCity, r.TransporterState }
+        //                          .Where(x => !string.IsNullOrWhiteSpace(x)))
+        //                      + (string.IsNullOrEmpty(r.TransporterPostal) ? "" : " - " + r.TransporterPostal),
+        //            Phone = r.TransporterPhone,
+        //            Email = r.TransporterEmail,
+        //            Status = r.TransporterStatus
+        //        },
+
+        //        Travel = new TravelDetailsDto
+        //        {
+        //            StartLocationName = r.Hub?.HubName,
+        //            StartLocationAddress = r.Hub == null ? null : $"{r.Hub.City}, {r.Hub.State}",
+
+        //            DestinationTown = r.DestTown,
+        //            DestinationCity = r.DestCity,
+        //            DestinationState = r.DestState,
+        //            DestinationCountry = r.DestCountry,
+        //            DestinationPin = r.DestPin,
+
+        //            StartDate = r.PlanStartDate,
+        //            EtaDate = r.PlanArrivalDate,
+
+        //            VehicleName = r.VehicleName,
+        //            VehicleNumber = r.VehicleReg,
+        //            VehicleType = r.VehicleType
+        //        },
+
+        //        Checklist = new ChecklistDto
+        //        {
+        //            PackageVerified = v?.PackageVerified ?? false,
+        //            SecurityCheck = v?.SecurityCheck ?? false,
+        //            TravelPlanVerified = v?.TravelPlanVerified ?? false,
+        //            TransporterVerified = v?.TransporterVerified ?? false,
+        //            PackageHandedOver = v?.PackageHandedOver ?? false
+        //        }
+        //    };
+        //}
+
 
         public async Task<HubSenderOrderDetailsDto?> GetSenderOrderDetailsAsync(int senderOrderId)
         {
+            // ✅ NEW: which leg picks up from the package's current hub?
+            var legs = await _context.SenderOrderLegs
+                .AsNoTracking()
+                .Where(l => l.SenderOrderId == senderOrderId)
+                .OrderBy(l => l.LegNumber)
+                .ToListAsync();
+
+            SenderOrderLeg? pickupLeg = null;
+            int stage = 0;                                   // 0 = origin hub, k = hub after leg k
+
+            if (legs.Count > 0)
+            {
+                pickupLeg = legs.FirstOrDefault(l => l.LegStatus != "Delivered") ?? legs.Last();
+                stage = pickupLeg.LegNumber - 1;
+            }
+
+            // order and sender (the transporter and plan joins are removed here)
             var r = await (
                 from so in _context.SenderOrders
                 join s in _context.SenderRegisters on so.SenderRegId equals s.SenderRegId
-                join t in _context.TransporterRegisters on so.TransporterRegId.Value equals t.TransporterRegId
-
-                join tp in _context.TransporterTravelPlans
-                    on so.TransporterPlanId equals tp.PlanId into tpGroup
-                from tp in tpGroup.DefaultIfEmpty()
 
                 where so.SenderOrderId == senderOrderId && so.TransporterRegId != null
                 select new
                 {
                     so.SenderOrderId,
                     so.DeliveryStatus,
+                    so.PickupPincode,
+
+                    ShippingTransporterRegId = so.TransporterRegId,
+                    ShippingPlanId = so.TransporterPlanId,
 
                     // Package (from sender_orders)
                     so.PackageLength,
@@ -926,46 +1184,43 @@ namespace mytown.DataAccess.Repositories
                     SenderState = s.State,
                     SenderPostal = s.PostalCode,
                     SenderPhone = s.PhoneNumber,
-                    SenderEmail = s.Email,
-
-                    // Transporter
-                    TransporterId = t.TransporterRegId,
-                    TransporterName = t.TransporterName,
-                    TransporterAddr = t.Address,
-                    TransporterTown = t.Town,
-                    TransporterCity = t.City,
-                    TransporterState = t.State,
-                    TransporterPostal = t.PostalCode,
-                    TransporterPhone = t.PhoneNumber,
-                    TransporterEmail = t.Email,
-                    TransporterStatus = t.Status,
-
-                    // Travel plan
-                    PlanStartDate = tp != null ? tp.StartDate : (DateTime?)null,
-                    PlanArrivalDate = tp != null ? tp.ArrivalDate : (DateTime?)null,
-                    DestTown = tp != null ? tp.DestinationTown : null,
-                    DestCity = tp != null ? tp.DestinationCity : null,
-                    DestState = tp != null ? tp.DestinationState : null,
-                    DestCountry = tp != null ? tp.DestinationCountry : null,
-                    DestPin = tp != null ? tp.DestinationPin : null,
-                    VehicleName = tp != null ? tp.VehicleName : null,
-                    VehicleReg = tp != null ? tp.VehicleRegistration : null,
-                    VehicleType = tp != null ? tp.VehicleType : null,
-
-                    // Start location = assigned hub (pin matches pickup pincode)
-                    Hub = _context.HubDetails
-                        .Where(h => h.Pin == so.PickupPincode)
-                        .Select(h => new { h.HubName, h.City, h.State })
-                        .FirstOrDefault()
+                    SenderEmail = s.Email
                 }
             ).AsNoTracking().FirstOrDefaultAsync();
 
             if (r == null)
                 return null;
 
+            // ✅ changed: transporter and plan of the pickup leg (the order's own for old orders)
+            int transporterRegId = pickupLeg?.TransporterRegId ?? r.ShippingTransporterRegId!.Value;
+            int? planId = pickupLeg?.TransporterPlanId ?? r.ShippingPlanId;
+
+            var t = await _context.TransporterRegisters
+                .AsNoTracking()
+                .FirstOrDefaultAsync(x => x.TransporterRegId == transporterRegId);
+
+            if (t == null)
+                return null;
+
+            var tp = planId.HasValue
+                ? await _context.TransporterTravelPlans
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(x => x.PlanId == planId.Value)
+                : null;
+
+            // ✅ changed: start location = the hub where the pickup leg starts (the pickup pincode for old orders)
+            string? startPin = pickupLeg?.FromPin ?? r.PickupPincode;
+
+            var hub = await _context.HubDetails
+                .AsNoTracking()
+                .Where(h => h.Pin == startPin)
+                .Select(h => new { h.HubName, h.City, h.State })
+                .FirstOrDefaultAsync();
+
+            // ✅ changed: this hub's own verification row
             var v = await _context.HubSenderOrderVerifications
                 .AsNoTracking()
-                .FirstOrDefaultAsync(x => x.SenderOrderId == senderOrderId);
+                .FirstOrDefaultAsync(x => x.SenderOrderId == senderOrderId && x.LegNumber == stage);
 
             return new HubSenderOrderDetailsDto
             {
@@ -998,33 +1253,33 @@ namespace mytown.DataAccess.Repositories
 
                 Transporter = new TransporterDetailsDto
                 {
-                    TransporterRegId = r.TransporterId,
-                    TransporterName = r.TransporterName,
-                    Address = string.Join(", ", new[] { r.TransporterAddr, r.TransporterTown, r.TransporterCity, r.TransporterState }
+                    TransporterRegId = t.TransporterRegId,
+                    TransporterName = t.TransporterName,
+                    Address = string.Join(", ", new[] { t.Address, t.Town, t.City, t.State }
                                   .Where(x => !string.IsNullOrWhiteSpace(x)))
-                              + (string.IsNullOrEmpty(r.TransporterPostal) ? "" : " - " + r.TransporterPostal),
-                    Phone = r.TransporterPhone,
-                    Email = r.TransporterEmail,
-                    Status = r.TransporterStatus
+                              + (string.IsNullOrEmpty(t.PostalCode) ? "" : " - " + t.PostalCode),
+                    Phone = t.PhoneNumber,
+                    Email = t.Email,
+                    Status = t.Status
                 },
 
                 Travel = new TravelDetailsDto
                 {
-                    StartLocationName = r.Hub?.HubName,
-                    StartLocationAddress = r.Hub == null ? null : $"{r.Hub.City}, {r.Hub.State}",
+                    StartLocationName = hub?.HubName,
+                    StartLocationAddress = hub == null ? null : $"{hub.City}, {hub.State}",
 
-                    DestinationTown = r.DestTown,
-                    DestinationCity = r.DestCity,
-                    DestinationState = r.DestState,
-                    DestinationCountry = r.DestCountry,
-                    DestinationPin = r.DestPin,
+                    DestinationTown = tp?.DestinationTown,
+                    DestinationCity = tp?.DestinationCity,
+                    DestinationState = tp?.DestinationState,
+                    DestinationCountry = tp?.DestinationCountry,
+                    DestinationPin = tp?.DestinationPin,
 
-                    StartDate = r.PlanStartDate,
-                    EtaDate = r.PlanArrivalDate,
+                    StartDate = tp?.StartDate,
+                    EtaDate = tp?.ArrivalDate,
 
-                    VehicleName = r.VehicleName,
-                    VehicleNumber = r.VehicleReg,
-                    VehicleType = r.VehicleType
+                    VehicleName = tp?.VehicleName,
+                    VehicleNumber = tp?.VehicleRegistration,
+                    VehicleType = tp?.VehicleType
                 },
 
                 Checklist = new ChecklistDto
@@ -1037,6 +1292,7 @@ namespace mytown.DataAccess.Repositories
                 }
             };
         }
+
 
         //summary counts
         public async Task<HubMonthlyCountsDto> GetStoreOrderCountsAsync(int month, int year, int? hubId)

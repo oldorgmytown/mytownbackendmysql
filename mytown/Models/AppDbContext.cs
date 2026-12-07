@@ -103,6 +103,8 @@ namespace mytown.Models
             public DbSet<SenderDBNotifications> SenderDBNotifications { get; set; }
             public DbSet<SenderAlternateAddress> SenderAlternateAddresses { get; set; }
 
+            public DbSet<SenderOrderLeg> SenderOrderLegs { get; set; }
+
             // shopper experience
 
             public DbSet<ShopperExperience> ShopperExperiences { get; set; }
