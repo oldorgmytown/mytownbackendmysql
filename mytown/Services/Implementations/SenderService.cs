@@ -165,136 +165,136 @@ namespace mytown.Services.Implementations
 
         // sender payment
 
-        //public async Task
-        //   <SenderPaymentIntentResponseDto>
-        //   CreatePaymentIntentAsync(
-        //       int senderOrderId)
-        //{
-        //    var order =
-        //        await _repo
-        //        .GetSenderOrderAsync(
-        //            senderOrderId);
+        public async Task
+           <SenderPaymentIntentResponseDto>
+           CreatePaymentIntentAsync(
+               int senderOrderId)
+        {
+            var order =
+                await _repo
+                .GetSenderOrderAsync(
+                    senderOrderId);
 
-        //    if (order == null)
-        //        throw new Exception(
-        //            "Order not found");
+            if (order == null)
+                throw new Exception(
+                    "Order not found");
 
-        //    decimal amount = 50;
+            decimal amount = 50;
 
-        //    decimal gstAmount =
-        //        amount * 0.18m;
+            decimal gstAmount =
+                amount * 0.18m;
 
-        //    decimal totalAmount =
-        //        amount + gstAmount;
+            decimal totalAmount =
+                amount + gstAmount;
 
-        //    long stripeAmount =
-        //        (long)(totalAmount * 100);
+            long stripeAmount =
+                (long)(totalAmount * 100);
 
-        //    var options =
-        //        new PaymentIntentCreateOptions
-        //        {
-        //            Amount = stripeAmount,
+            var options =
+                new PaymentIntentCreateOptions
+                {
+                    Amount = stripeAmount,
 
-        //            Currency = "inr",
+                    Currency = "usd",
 
-        //            AutomaticPaymentMethods =
-        //                new PaymentIntentAutomaticPaymentMethodsOptions
-        //                {
-        //                    Enabled = true
-        //                },
+                    AutomaticPaymentMethods =
+                        new PaymentIntentAutomaticPaymentMethodsOptions
+                        {
+                            Enabled = true
+                        },
 
-        //            Metadata =
-        //                new Dictionary<string, string>
-        //                {
-        //                    {
-        //                        "senderOrderId",
-        //                        senderOrderId
-        //                        .ToString()
-        //                    }
-        //                }
-        //        };
+                    Metadata =
+                        new Dictionary<string, string>
+                        {
+                            {
+                                "senderOrderId",
+                                senderOrderId
+                                .ToString()
+                            }
+                        }
+                };
 
-        //    var stripeSecretKey = _configuration["Stripe:SecretKey"];
-        //    var stripeClient = new StripeClient(stripeSecretKey);
-        //    var service = new PaymentIntentService(stripeClient);
+            var stripeSecretKey = _configuration["Stripe:SecretKey"];
+            var stripeClient = new StripeClient(stripeSecretKey);
+            var service = new PaymentIntentService(stripeClient);
 
-        //    var paymentIntent =
-        //        await service
-        //        .CreateAsync(options);
+            var paymentIntent =
+                await service
+                .CreateAsync(options);
 
-        //    return new
-        //        SenderPaymentIntentResponseDto
-        //    {
-        //        ClientSecret =
-        //            paymentIntent.ClientSecret,
+            return new
+                SenderPaymentIntentResponseDto
+            {
+                ClientSecret =
+                    paymentIntent.ClientSecret,
 
-        //        PaymentIntentId =
-        //            paymentIntent.Id
-        //    };
-        //}
+                PaymentIntentId =
+                    paymentIntent.Id
+            };
+        }
 
-        //public async Task<bool>
-        //    ConfirmPaymentAsync(
-        //        ConfirmSenderPaymentDto dto)
-        //{
-        //    var order =
-        //        await _repo
-        //        .GetSenderOrderAsync(
-        //            dto.SenderOrderId);
+        public async Task<bool>
+            ConfirmPaymentAsync(
+                ConfirmSenderPaymentDto dto)
+        {
+            var order =
+                await _repo
+                .GetSenderOrderAsync(
+                    dto.SenderOrderId);
 
-        //    if (order == null)
-        //        throw new Exception(
-        //            "Order not found");
+            if (order == null)
+                throw new Exception(
+                    "Order not found");
 
-        //    decimal amount = 50;
+            decimal amount = 50;
 
-        //    decimal gstAmount =
-        //        amount * 0.18m;
+            decimal gstAmount =
+                amount * 0.18m;
 
-        //    decimal totalAmount =
-        //        amount + gstAmount;
+            decimal totalAmount =
+                amount + gstAmount;
 
-        //    var payment =
-        //        new SenderOrderPayment
-        //        {
-        //            SenderOrderId =
-        //                dto.SenderOrderId,
+            var payment =
+                new SenderOrderPayment
+                {
+                    SenderOrderId =
+                        dto.SenderOrderId,
 
-        //            StripePaymentIntentId =
-        //                dto.StripePaymentIntentId,
+                    StripePaymentIntentId =
+                        dto.RazorPayPaymentIntentId,
 
-        //            Amount =
-        //                amount,
+                    Amount =
+                        amount,
 
-        //            GstAmount =
-        //                gstAmount,
+                    GstAmount =
+                        gstAmount,
 
-        //            TotalAmount =
-        //                totalAmount,
+                    TotalAmount =
+                        totalAmount,
 
-        //            PaymentMethod =
-        //                dto.PaymentMethod,
+                    PaymentMethod =
+                        dto.PaymentMethod,
 
-        //            PaymentStatus =
-        //                "Paid",
+                    PaymentStatus =
+                        "Paid",
 
-        //            PaidAt =
-        //                DateTime.UtcNow
-        //        };
+                    PaidAt =
+                        DateTime.UtcNow
+                };
 
-        //    await _repo
-        //                    .AddSenderOrderPaymentAsync(
-        //                        payment);
+            await _repo
+                            .AddSenderOrderPaymentAsync(
+                                payment);
 
-        //    order.TransporterRegId = dto.TransporterRegId;
-        //    order.TransporterPlanId = dto.TransporterPlanId;
-        //    order.OrderStatus = "Booked";
+            order.TransporterRegId = dto.TransporterRegId;
+            order.TransporterPlanId = dto.TransporterPlanId;
+            order.OrderStatus = "Booked";
 
-        //    await _repo
-        //        .SaveChangesAsync();
+            await _repo
+                .SaveChangesAsync();
 
-        //    return true;
-        //}
+            return true;
+        }
 
         // sender order confirmation
 

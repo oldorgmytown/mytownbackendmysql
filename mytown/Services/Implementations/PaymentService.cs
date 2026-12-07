@@ -68,7 +68,7 @@ namespace mytown.Services.Implementations
             var options = new PaymentIntentCreateOptions
             {
                 Amount = stripeAmount,
-                Currency = "inr",
+                Currency = "usd",
                 AutomaticPaymentMethods = new PaymentIntentAutomaticPaymentMethodsOptions
                 {
                     Enabled = true

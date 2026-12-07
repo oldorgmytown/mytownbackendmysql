@@ -22,7 +22,7 @@ namespace mytown.Services.Implementations
     {
         private const decimal FeeRate = 0m;   // platform fee removed
         private const decimal GstRate = 0m;   // GST removed
-        private const decimal PricePerDay = 500m;
+        private const decimal PricePerDay = 10m; //changed from 500m to 10m for testing purposes
         private static readonly HashSet<string> ValidTypes = new() { "offer", "product", "video", "store" };
 
         private readonly AppDbContext _db;
@@ -499,7 +499,7 @@ namespace mytown.Services.Implementations
                 pi = await new PaymentIntentService().CreateAsync(new PaymentIntentCreateOptions
                 {
                     Amount = amountPaise,
-                    Currency = "inr",
+                    Currency = "usd",
                     PaymentMethodTypes = new List<string> { "card" },
                     Description = $"Ad promotion order {entity.AdPaymentOrderId}",
                     Metadata = new Dictionary<string, string>
@@ -522,6 +522,8 @@ namespace mytown.Services.Implementations
             {
                 orderId = entity.AdPaymentOrderId,
                 clientSecret = pi.ClientSecret,
+                amount = amountPaise,   // cents (USD)
+                currency = "usd",
                 budget = price.Budget, fee = price.Fee, gst = price.Gst, total = price.Total
             };
         }
