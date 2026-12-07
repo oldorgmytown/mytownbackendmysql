@@ -1,4 +1,6 @@
-﻿namespace mytown.DTOs
+﻿using mytown.Models.DTO_s;
+
+namespace mytown.DTOs
 {
     public class SenderOrderSummaryRequestDto
     {
@@ -7,6 +9,8 @@
         public int TransporterRegId { get; set; }
 
         public int TransporterPlanId { get; set; }
-       
+
+        public List<SelectedHopRequestDto>? Hops { get; set; }
+
     }
 }

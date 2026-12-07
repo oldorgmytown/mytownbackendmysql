@@ -73,4 +73,19 @@ public class TransporterPayoutRepository : ITransporterPayoutRepository
             .Select(a => a.CashfreeBeneficiaryId)
             .FirstOrDefaultAsync();
     }
+
+    public async Task<List<SenderOrderLeg>> GetSenderLegsAsync(int senderOrderId)
+    {
+        return await _context.SenderOrderLegs
+            .Where(l => l.SenderOrderId == senderOrderId)
+            .OrderBy(l => l.LegNumber)
+            .ToListAsync();
+    }
+    public async Task<List<int>> GetVerifiedSenderHubStagesAsync(int senderOrderId)
+    {
+        return await _context.HubSenderOrderVerifications
+            .Where(v => v.SenderOrderId == senderOrderId && v.TransporterVerified)
+            .Select(v => v.LegNumber)
+            .ToListAsync();
+    }
 }

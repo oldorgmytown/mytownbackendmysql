@@ -1167,70 +1167,296 @@ public async Task<TravelPlanDto> SaveTravelPlanAsync(TravelPlanDto dto)
         //}
 
         // sender orders Repository
+        //public async Task<List<SenderOrder>> GetTransporterDeliversSendersOrdersAsync(int transporterRegId)
+        //{
+        //    return await _context.SenderOrders
+        //        .Where(x => x.TransporterRegId == transporterRegId)
+        //        .OrderByDescending(x => x.CreatedAt)
+        //        .ToListAsync();
+        //}
         public async Task<List<SenderOrder>> GetTransporterDeliversSendersOrdersAsync(int transporterRegId)
         {
-            return await _context.SenderOrders
-                .Where(x => x.TransporterRegId == transporterRegId)
+            var myLegs = await _context.SenderOrderLegs
+                .AsNoTracking()
+                .Where(l => l.TransporterRegId == transporterRegId)
+                .ToListAsync();
+
+            var legOrderIds = myLegs.Select(l => l.SenderOrderId).Distinct().ToList();
+
+            // AsNoTracking: the status changed below is only for showing, it is never saved
+            var orders = await _context.SenderOrders
+                .AsNoTracking()
+                .Where(x => x.TransporterRegId == transporterRegId || legOrderIds.Contains(x.SenderOrderId))
                 .OrderByDescending(x => x.CreatedAt)
                 .ToListAsync();
+
+            // orders that have more than one transporter
+            var multiOrderIds = await _context.SenderOrderLegs
+                .AsNoTracking()
+                .Where(l => legOrderIds.Contains(l.SenderOrderId))
+                .GroupBy(l => l.SenderOrderId)
+                .Where(g => g.Count() > 1)
+                .Select(g => g.Key)
+                .ToListAsync();
+
+            foreach (var o in orders.Where(o => multiOrderIds.Contains(o.SenderOrderId)))
+            {
+                var leg = myLegs.FirstOrDefault(l => l.SenderOrderId == o.SenderOrderId);
+                if (leg == null) continue;
+
+                // show THIS transporter's own status (hub statuses use the same words as today)
+                if (leg.LegStatus != "Assigned")
+                    o.DeliveryStatus = leg.LegStatus;
+                else if (leg.HubStatus == "Handed over")
+                    o.DeliveryStatus = "Handed Over";
+                else if (leg.HubStatus == "Reached hub")
+                    o.DeliveryStatus = "Package Reached Hub";
+                else if (leg.LegNumber > 1)
+                    o.DeliveryStatus = "Assigned";
+                // leg 1 with no hub status yet: keep the order's own status
+            }
+
+            return orders;
         }
 
         //update sender orders status to delivered
         // Repository Interface
 
         // Repository
+        //   public async Task<bool> UpdateTransporterDeliveryStatusAsync(
+        //int senderOrderId,
+        //int transporterRegId,
+        //string deliveryStatus)
+        //   {
+        //       var order = await _context.SenderOrders
+        //           .FirstOrDefaultAsync(x =>
+        //               x.SenderOrderId == senderOrderId &&
+        //               x.TransporterRegId == transporterRegId);
+
+        //       if (order == null)
+        //           return false;
+
+        //       // Prevent duplicate update
+        //       if (order.DeliveryStatus == deliveryStatus)
+        //           throw new Exception("Status already updated");
+
+        //       // PickedUp is allowed only after the hub has handed the package over
+        //       if (deliveryStatus.Equals("PickedUp", StringComparison.OrdinalIgnoreCase) &&
+        //           !string.Equals(order.DeliveryStatus, "Handed Over", StringComparison.OrdinalIgnoreCase))
+        //       {
+        //           throw new Exception("You can mark the package as picked up only after the hub has handed it over.");
+        //       }
+
+        //       // Allow only after pickup date & time
+        //       var pickupTime = DateTime.Parse(order.PickupTime).TimeOfDay;
+
+        //       var pickupDateTime = order.PickupDate.Date.Add(pickupTime);
+
+        //       var currentDateTime = TimeZoneInfo.ConvertTimeFromUtc(
+        //           DateTime.UtcNow,
+        //           TimeZoneInfo.FindSystemTimeZoneById("India Standard Time"));
+
+        //       if (currentDateTime < pickupDateTime)
+        //       {
+        //           throw new Exception(
+        //               $"You can update delivery status only after pickup time ({pickupDateTime:dd-MMM-yyyy hh:mm tt})");
+        //       }
+
+        //       order.DeliveryStatus = deliveryStatus;
+
+        //       // generating tracking id when sttaus is picked up and tracking id is null or empty
+
+        //       if (deliveryStatus.Equals("PickedUp", StringComparison.OrdinalIgnoreCase)
+        //           && string.IsNullOrEmpty(order.TrackingId))
+        //       {
+        //           order.TrackingId = GenerateSenderTrackingId(order.SenderOrderId);
+        //       }
+
+
+
+        //       // Sender Notification
+        //       _context.SenderDBNotifications.Add(
+        //           new SenderDBNotifications
+        //           {
+        //               SenderRegId = order.SenderRegId,
+
+        //               Title = "Shipment Status Updated",
+
+        //               Message =
+        //                   $"Your shipment #{order.SenderOrderId} is now {deliveryStatus}.",
+
+        //               IsRead = false,
+
+        //               CreatedDate = DateTime.UtcNow
+        //           });
+
+        //       // Transporter Notification
+        //       _context.TransporterDBNotifications.Add(
+        //           new TransporterDBNotifications
+        //           {
+        //               TransporterRegId = transporterRegId,
+
+        //               Title = "Shipment Status Updated",
+
+        //               Message =
+        //                   $"Shipment #{order.SenderOrderId} status updated to {deliveryStatus}.",
+
+        //               IsRead = false,
+
+        //               CreatedDate = DateTime.UtcNow
+        //           });
+
+        //       await _context.SaveChangesAsync();
+
+        //       // Trigger payout AFTER the status update is successfully saved
+        //       if (deliveryStatus.Equals("Delivered", StringComparison.OrdinalIgnoreCase))
+        //       {
+        //           string? payoutWarning = null;
+        //           try
+        //           {
+        //               var payoutResult = await _payoutService.CreatePayoutAsync(senderOrderId);
+
+        //               if (payoutResult == null || !payoutResult.Success)
+        //               {
+        //                   _logger.LogWarning(
+        //                       "Transporter payout failed for SenderOrderId {SenderOrderId}: {Message}",
+        //                       senderOrderId, payoutResult?.Message ?? "No result returned");
+        //               }
+        //           }
+
+
+
+        //           catch (Exception payoutEx)
+        //           {
+        //               _logger.LogError(payoutEx, "Payout threw for SenderOrderId {Id}", senderOrderId);
+        //               payoutWarning = payoutEx.Message + " | " + payoutEx.InnerException?.Message;
+        //           }
+        //       }
+
+        //       return true;
+        //   }
+
         public async Task<bool> UpdateTransporterDeliveryStatusAsync(
-     int senderOrderId,
-     int transporterRegId,
-     string deliveryStatus)
+int senderOrderId,
+int transporterRegId,
+string deliveryStatus)
         {
+            // ✅ changed: the order is found by id only. The transporter is checked below (order or leg).
             var order = await _context.SenderOrders
-                .FirstOrDefaultAsync(x =>
-                    x.SenderOrderId == senderOrderId &&
-                    x.TransporterRegId == transporterRegId);
+                .FirstOrDefaultAsync(x => x.SenderOrderId == senderOrderId);
 
             if (order == null)
                 return false;
 
+            // ✅ NEW: this transporter's leg
+            var legs = await _context.SenderOrderLegs
+                .Where(l => l.SenderOrderId == senderOrderId)
+                .OrderBy(l => l.LegNumber)
+                .ToListAsync();
+
+            var leg = legs.FirstOrDefault(l => l.TransporterRegId == transporterRegId);
+
+            if (legs.Count == 0)
+            {
+                if (order.TransporterRegId != transporterRegId)
+                    return false;                                  // old order: as before
+            }
+            else if (leg == null)
+            {
+                return false;                                      // this transporter is not part of the order
+            }
+
+            bool isMultiLeg = legs.Count > 1;
+            bool isMiddleLeg = isMultiLeg && !leg!.IsFinalLeg;     // delivers to a hub, not to the receiver
+            bool isFirstTransporter = leg == null || leg.LegNumber == 1;
+
+            // ✅ changed: for a chain the current status is this transporter's own leg status
+            string? currentStatus = isMultiLeg ? leg!.LegStatus : order.DeliveryStatus;
+
             // Prevent duplicate update
-            if (order.DeliveryStatus == deliveryStatus)
+            if (currentStatus == deliveryStatus)
                 throw new Exception("Status already updated");
 
+            // 2nd and 3rd transporter can act only after the previous one delivered to the hub
+            if (isMultiLeg && leg!.LegNumber > 1)
+            {
+                var previousLeg = legs.First(l => l.LegNumber == leg.LegNumber - 1);
+
+                if (previousLeg.LegStatus != "Delivered")
+                    throw new Exception("The previous transporter has not delivered the package to the hub yet.");
+            }
+
             // PickedUp is allowed only after the hub has handed the package over
-            if (deliveryStatus.Equals("PickedUp", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(order.DeliveryStatus, "Handed Over", StringComparison.OrdinalIgnoreCase))
+            if (deliveryStatus.Equals("PickedUp", StringComparison.OrdinalIgnoreCase))
             {
-                throw new Exception("You can mark the package as picked up only after the hub has handed it over.");
+                // ✅ changed: later transporters are checked against their own hub status
+                bool handedOver = isMultiLeg && leg!.LegNumber > 1
+                    ? leg.HubStatus == "Handed over"
+                    : string.Equals(order.DeliveryStatus, "Handed Over", StringComparison.OrdinalIgnoreCase)
+                      || (leg != null && leg.HubStatus == "Handed over");
+
+                if (!handedOver)
+                    throw new Exception("You can mark the package as picked up only after the hub has handed it over.");
             }
 
-            // Allow only after pickup date & time
-            var pickupTime = DateTime.Parse(order.PickupTime).TimeOfDay;
-
-            var pickupDateTime = order.PickupDate.Date.Add(pickupTime);
-
-            var currentDateTime = TimeZoneInfo.ConvertTimeFromUtc(
-                DateTime.UtcNow,
-                TimeZoneInfo.FindSystemTimeZoneById("India Standard Time"));
-
-            if (currentDateTime < pickupDateTime)
+            // Allow only after pickup date & time (the sender's pickup time applies to the first transporter)
+            if (isFirstTransporter)
             {
-                throw new Exception(
-                    $"You can update delivery status only after pickup time ({pickupDateTime:dd-MMM-yyyy hh:mm tt})");
+                var pickupTime = DateTime.Parse(order.PickupTime).TimeOfDay;
+
+                var pickupDateTime = order.PickupDate.Date.Add(pickupTime);
+
+                var currentDateTime = TimeZoneInfo.ConvertTimeFromUtc(
+                    DateTime.UtcNow,
+                    TimeZoneInfo.FindSystemTimeZoneById("India Standard Time"));
+
+                if (currentDateTime < pickupDateTime)
+                {
+                    throw new Exception(
+                        $"You can update delivery status only after pickup time ({pickupDateTime:dd-MMM-yyyy hh:mm tt})");
+                }
             }
 
-            order.DeliveryStatus = deliveryStatus;
+            // ✅ changed: where the status is written
+            if (isMultiLeg)
+            {
+                leg!.LegStatus = deliveryStatus;
 
-            // generating tracking id when sttaus is picked up and tracking id is null or empty
+                if (deliveryStatus.Equals("Delivered", StringComparison.OrdinalIgnoreCase))
+                {
+                    leg.DeliveredAt = DateTime.UtcNow;
 
+                    // only the FINAL leg changes the order's main status
+                    if (leg.IsFinalLeg)
+                        order.DeliveryStatus = deliveryStatus;
+                }
+            }
+            else
+            {
+                order.DeliveryStatus = deliveryStatus;
+
+                if (leg != null)
+                {
+                    leg.LegStatus = deliveryStatus;
+                    if (deliveryStatus.Equals("Delivered", StringComparison.OrdinalIgnoreCase))
+                        leg.DeliveredAt = DateTime.UtcNow;
+                }
+            }
+
+            // generating tracking id when status is picked up and tracking id is null or empty
+            // (✅ changed: for a chain only on the FIRST transporter's pickup)
             if (deliveryStatus.Equals("PickedUp", StringComparison.OrdinalIgnoreCase)
+                && isFirstTransporter
                 && string.IsNullOrEmpty(order.TrackingId))
             {
                 order.TrackingId = GenerateSenderTrackingId(order.SenderOrderId);
             }
 
-            
+            // Sender Notification (✅ changed wording when the package only reached a hub)
+            string senderMessage = (isMiddleLeg && deliveryStatus.Equals("Delivered", StringComparison.OrdinalIgnoreCase))
+                ? $"Your shipment #{order.SenderOrderId} reached the transfer hub and will continue shortly."
+                : $"Your shipment #{order.SenderOrderId} is now {deliveryStatus}.";
 
-            // Sender Notification
             _context.SenderDBNotifications.Add(
                 new SenderDBNotifications
                 {
@@ -1238,8 +1464,7 @@ public async Task<TravelPlanDto> SaveTravelPlanAsync(TravelPlanDto dto)
 
                     Title = "Shipment Status Updated",
 
-                    Message =
-                        $"Your shipment #{order.SenderOrderId} is now {deliveryStatus}.",
+                    Message = senderMessage,
 
                     IsRead = false,
 
@@ -1265,7 +1490,9 @@ public async Task<TravelPlanDto> SaveTravelPlanAsync(TravelPlanDto dto)
             await _context.SaveChangesAsync();
 
             // Trigger payout AFTER the status update is successfully saved
-            if (deliveryStatus.Equals("Delivered", StringComparison.OrdinalIgnoreCase))
+            // ✅ changed: only for the FINAL delivery. A middle transporter is paid after its hub verifies.
+            if (deliveryStatus.Equals("Delivered", StringComparison.OrdinalIgnoreCase)
+                && (!isMultiLeg || leg!.IsFinalLeg))
             {
                 string? payoutWarning = null;
                 try
@@ -1279,9 +1506,6 @@ public async Task<TravelPlanDto> SaveTravelPlanAsync(TravelPlanDto dto)
                             senderOrderId, payoutResult?.Message ?? "No result returned");
                     }
                 }
-               
-
-               
                 catch (Exception payoutEx)
                 {
                     _logger.LogError(payoutEx, "Payout threw for SenderOrderId {Id}", senderOrderId);

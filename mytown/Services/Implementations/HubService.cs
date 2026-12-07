@@ -54,21 +54,43 @@ namespace mytown.Services.Implementations
         public Task<SenderVerificationDto?> GetSenderVerificationAsync(int senderOrderId)
     => _hubRepo.GetSenderVerificationAsync(senderOrderId);
 
+        //public async Task<(bool Success, string? Error, SenderVerificationDto? Data)> SaveSenderVerificationAsync(
+        //    int senderOrderId, SaveHubVerificationDto dto)
+        //{
+        //    if (!await _hubRepo.SenderOrderExistsAsync(senderOrderId))
+        //        return (false, "Sender order not found.", null);
+
+        //    // Handover is allowed only after the first 2 checks
+        //    if (dto.PackageHandedOver &&
+        //        !(dto.PackageVerified && dto.SecurityCheck ))
+        //        return (false, "Complete all verification checks before handing over the package.", null);
+
+        //    var saved = await _hubRepo.SaveSenderVerificationAsync(senderOrderId, dto);
+        //    return (true, null, saved);
+        //}
+
+
         public async Task<(bool Success, string? Error, SenderVerificationDto? Data)> SaveSenderVerificationAsync(
-            int senderOrderId, SaveHubVerificationDto dto)
+      int senderOrderId, SaveHubVerificationDto dto)
         {
             if (!await _hubRepo.SenderOrderExistsAsync(senderOrderId))
                 return (false, "Sender order not found.", null);
 
             // Handover is allowed only after the first 2 checks
             if (dto.PackageHandedOver &&
-                !(dto.PackageVerified && dto.SecurityCheck ))
+                !(dto.PackageVerified && dto.SecurityCheck))
                 return (false, "Complete all verification checks before handing over the package.", null);
 
-            var saved = await _hubRepo.SaveSenderVerificationAsync(senderOrderId, dto);
-            return (true, null, saved);
+            try
+            {
+                var saved = await _hubRepo.SaveSenderVerificationAsync(senderOrderId, dto);
+                return (true, null, saved);
+            }
+            catch (InvalidOperationException ex)          // ✅ NEW: e.g. "This package is not at your hub yet."
+            {
+                return (false, ex.Message, null);
+            }
         }
-
         public Task<HubStoreOrderDetailsDto?> GetStoreOrderDetailsAsync(int storeOrderId)
     => _hubRepo.GetStoreOrderDetailsAsync(storeOrderId);
 

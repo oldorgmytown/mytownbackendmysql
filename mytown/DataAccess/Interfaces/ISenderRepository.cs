@@ -49,6 +49,8 @@ namespace mytown.DataAccess.Interfaces
     GetOrderConfirmationAsync(
         int senderOrderId);
 
+
+        Task<List<SenderOrderLeg>> GetLegsBySenderOrderIdAsync(int senderOrderId);
         // sender package delivery status 
         Task<bool> UpdateSenderPackageDeliveryStatusAsync(
     UpdateSenderPackageDeliveryStatusDto dto);
