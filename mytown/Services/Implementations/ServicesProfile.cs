@@ -430,7 +430,7 @@ namespace mytown.Services.Implementations
             if (enquiry.Status != "Pending")
                 return EnquiryResult.Fail(EnquiryError.Conflict, $"This enquiry is already {enquiry.Status}.");
 
-            var profile = await _repo.GetEnquiryProfileAsync(enquiry.BusRegId, enquiry.ServiceProfileId);
+            var profile = await _repo.GetEnquiryProfileAsync(enquiry.BusRegId, enquiry.BusServId);
             if (profile == null)
                 return EnquiryResult.Fail(EnquiryError.NotFound, "Service profile not found.");
 
