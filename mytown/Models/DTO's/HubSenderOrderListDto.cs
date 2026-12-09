@@ -18,5 +18,8 @@
         public string SenderLocation { get; set; }       // Pickup town, city
 
         public string? HubStatus { get; set; }           // later
+
+        public int LegNumber { get; set; }          // 0 = origin hub, 1 or 2 = hub after that leg
+        public string? LegStatus { get; set; }      // status of the transporter who delivered to this hub (null for the origin hub)
     }
 }
