@@ -437,12 +437,15 @@ namespace mytown.DataAccess.Repositories
 
         public async Task<ShopperContactDto?> GetShopperContactAsync(int shopperRegId)
         {
-            // TODO: shopper register table, where ShopperRegId == shopperRegId
-            //return await _context.< ShopperRegisters >.AsNoTracking()
-            //    .Where(s => s.ShopperRegId == shopperRegId)
-            //    .Select(s => new ShopperContactDto { Name = s.< NameColumn >, Email = s.< EmailColumn > })
-            //    .FirstOrDefaultAsync();
-            return null;
+            return await _context.ShopperRegisters
+                .AsNoTracking()
+                .Where(s => s.ShopperRegId == shopperRegId)
+                .Select(s => new ShopperContactDto
+                {
+                    Name = s.Username,
+                    Email = s.Email
+                })
+                .FirstOrDefaultAsync();
         }
 
     }
