@@ -878,10 +878,10 @@ namespace mytown.DataAccess.Implementations
                 .FirstOrDefaultAsync(x =>
                     x.SenderRegId == order.SenderRegId);
 
-var plan =
-                await _context.TransporterTravelPlans
-                .FirstOrDefaultAsync(x =>
-                    x.PlanId == order.TransporterPlanId);
+            var plan =
+                            await _context.TransporterTravelPlans
+                            .FirstOrDefaultAsync(x =>
+                                x.PlanId == order.TransporterPlanId);
 
             if (transporter == null)
                 throw new Exception("Transporter record not found.");
@@ -1145,7 +1145,7 @@ GetTransporterByIdAsync(int transporterId)
                     into transporterGroup
                 from transporter in transporterGroup.DefaultIfEmpty()
 
-                   
+
 
                 select new SenderOrdersTabDto
                 {
@@ -1411,7 +1411,15 @@ GetAddressesBySenderIdAsync(int senderRegId)
                 .OrderBy(l => l.LegNumber)
                 .ToListAsync();
         }
-    }
-
     
+
+    public async Task<decimal> GetSenderOrderTransportCostAsync(int senderOrderId)
+        {
+            return await _context.SenderOrderLegs
+                .Where(l => l.SenderOrderId == senderOrderId)
+                .SumAsync(l => (decimal?)l.LegCost) ?? 0m;
+        }
+
+
     }
+}
