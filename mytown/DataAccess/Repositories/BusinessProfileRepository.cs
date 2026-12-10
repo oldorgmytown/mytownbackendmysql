@@ -21,13 +21,59 @@ namespace mytown.DataAccess.Repositories
             _configuration = configuration;
         }
 
-        public async Task<IEnumerable<BusinessProfile>> GetAllBusinessProfilesAsync()
+public async Task<IEnumerable<BusinessProfile>> GetAllBusinessProfilesAsync()
+{
+    var profiles = await _context.BusinessProfiles
+        .Where(bp => bp.ProfileStatus != null &&
+                     bp.ProfileStatus.ToLower() == "approved")
+        .Include(bp => bp.BusinessRegister)
+        .ToListAsync();
+
+    var busRegIds = profiles
+        .Select(p => p.BusRegId)
+        .Distinct()
+        .ToList();
+
+    // Reviews: approved experiences that have a rating
+    var reviewStats = await _context.ShopperExperiences
+        .Where(e =>
+            busRegIds.Contains(e.BusRegId) &&
+            e.Status == "Approved" &&
+            e.Rating != null)
+        .GroupBy(e => e.BusRegId)
+        .Select(g => new
         {
-            return await _context.BusinessProfiles
-                .Where(bp => bp.ProfileStatus == "approved")
-                .Include(bp => bp.BusinessRegister)
-                .ToListAsync();
+            BusRegId = g.Key,
+            ReviewCount = g.Count(),
+            AverageRating = g.Average(x => x.Rating)
+        })
+        .ToDictionaryAsync(x => x.BusRegId);
+
+    // Connections: active only
+    var connectionStats = await _context.BusinessConnections
+        .Where(c => busRegIds.Contains(c.BusRegId) && c.Status)
+        .GroupBy(c => c.BusRegId)
+        .Select(g => new { BusRegId = g.Key, Count = g.Count() })
+        .ToDictionaryAsync(x => x.BusRegId, x => x.Count);
+
+    foreach (var bp in profiles)
+    {
+        if (reviewStats.TryGetValue(bp.BusRegId, out var r))
+        {
+            bp.ReviewCount = r.ReviewCount;
+            bp.AverageRating = Math.Round(r.AverageRating ?? 0, 1);
         }
+
+        bp.ConnectionCount = connectionStats.GetValueOrDefault(bp.BusRegId);
+    }
+
+    return profiles
+        .OrderByDescending(bp => bp.ConnectionCount)
+        .ThenByDescending(bp => bp.AverageRating)
+        .ThenByDescending(bp => bp.ReviewCount)
+        .ThenBy(bp => bp.BusinessName)
+        .ToList();
+}
 
         public async Task<List<busprofilepreview>> GetBusinessProfilesByBusRegIdAsync(int busRegId)
         {
@@ -345,43 +391,82 @@ namespace mytown.DataAccess.Repositories
             };
         }
 
-        public async Task<IEnumerable<BusinessProfileWithDiscountDto>> GetBusinessProfilesWithDiscountedProductsAsync()
+public async Task<IEnumerable<BusinessProfileWithDiscountDto>> GetBusinessProfilesWithDiscountedProductsAsync()
+{
+    // Step 1: Get max discount per business from SKU variants
+    var businessDiscounts = await _context.Sku_ProductVariants
+        .Where(v => v.Discount.HasValue && v.Discount > 0)
+        .Include(v => v.Product)
+        .GroupBy(v => v.Product.BusRegId)
+        .Select(g => new
         {
-            // Step 1: Get max discount per business from SKU variants
-            var businessDiscounts = await _context.Sku_ProductVariants
-                .Where(v => v.Discount.HasValue && v.Discount > 0)
-                .Include(v => v.Product)
-                .GroupBy(v => v.Product.BusRegId)
-                .Select(g => new
-                {
-                    BusRegId = g.Key,
-                    // .Value is safe here — the Where above guarantees Discount.HasValue
-                    MaxDiscount = g.Max(v => v.Discount!.Value)
-                })
-                .OrderByDescending(g => g.MaxDiscount)
-                .ToListAsync();
+            BusRegId = g.Key,
+            // .Value is safe here - the Where above guarantees Discount.HasValue
+            MaxDiscount = g.Max(v => v.Discount!.Value)
+        })
+        .OrderByDescending(g => g.MaxDiscount)
+        .ToListAsync();
 
-            // Step 2: Fetch profiles
-            var businessIds = businessDiscounts.Select(b => b.BusRegId).ToList();
+    // Step 2: Fetch only approved profiles
+    var businessIds = businessDiscounts.Select(b => b.BusRegId).ToList();
 
-            var businessProfiles = await _context.BusinessProfiles
-                .Where(bp => businessIds.Contains(bp.BusRegId))
-                .ToListAsync();
+    var businessProfiles = await _context.BusinessProfiles
+        .Where(bp => businessIds.Contains(bp.BusRegId) &&
+                     bp.ProfileStatus != null &&
+                     bp.ProfileStatus.ToLower() == "approved")
+        .ToListAsync();
 
-            // Step 3: Merge results (preserve discount order)
-            var result = businessDiscounts
-                .Join(businessProfiles,
-                      bd => bd.BusRegId,
-                      bp => bp.BusRegId,
-                      (bd, bp) => new BusinessProfileWithDiscountDto
-                      {
-                          Profile = bp,
-                          MaxDiscount = bd.MaxDiscount
-                      })
-                .ToList();
+    // Step 3: Fill review and connection counts
+    var profileIds = businessProfiles
+        .Select(p => p.BusRegId)
+        .Distinct()
+        .ToList();
 
-            return result;
+    var reviewStats = await _context.ShopperExperiences
+        .Where(e =>
+            profileIds.Contains(e.BusRegId) &&
+            e.Status == "Approved" &&
+            e.Rating != null)
+        .GroupBy(e => e.BusRegId)
+        .Select(g => new
+        {
+            BusRegId = g.Key,
+            ReviewCount = g.Count(),
+            AverageRating = g.Average(x => x.Rating)
+        })
+        .ToDictionaryAsync(x => x.BusRegId);
+
+    var connectionStats = await _context.BusinessConnections
+        .Where(c => profileIds.Contains(c.BusRegId) && c.Status)
+        .GroupBy(c => c.BusRegId)
+        .Select(g => new { BusRegId = g.Key, Count = g.Count() })
+        .ToDictionaryAsync(x => x.BusRegId, x => x.Count);
+
+    foreach (var bp in businessProfiles)
+    {
+        if (reviewStats.TryGetValue(bp.BusRegId, out var r))
+        {
+            bp.ReviewCount = r.ReviewCount;
+            bp.AverageRating = Math.Round(r.AverageRating ?? 0, 1);
         }
+
+        bp.ConnectionCount = connectionStats.GetValueOrDefault(bp.BusRegId);
+    }
+
+    // Step 4: Merge results (preserve discount order)
+    var result = businessDiscounts
+        .Join(businessProfiles,
+              bd => bd.BusRegId,
+              bp => bp.BusRegId,
+              (bd, bp) => new BusinessProfileWithDiscountDto
+              {
+                  Profile = bp,
+                  MaxDiscount = bd.MaxDiscount
+              })
+        .ToList();
+
+    return result;
+}
 
         public async Task<List<string>> GetUniqueCountriesAsync()
         {

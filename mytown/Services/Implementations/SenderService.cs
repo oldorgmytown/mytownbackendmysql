@@ -141,7 +141,7 @@ namespace mytown.Services.Implementations
             return await _repo.CreateSenderOrderAsync(dto);
         }
 
-        /// ---------------- MATCHING TRANSPORTERS ----------------
+        /// ---------------- MATCHING TRANSPORTERS ---------------- // need to get from QA
         public async Task<MatchingTransporterDto>
     GetMatchingTransportersAsync(int senderOrderId)
         {
@@ -165,143 +165,141 @@ namespace mytown.Services.Implementations
 
         // sender payment
 
-        //public async Task
-        //   <SenderPaymentIntentResponseDto>
-        //   CreatePaymentIntentAsync(
-        //       int senderOrderId)
-        //{
-        //    var order =
-        //        await _repo
-        //        .GetSenderOrderAsync(
-        //            senderOrderId);
+        public async Task
+           <SenderPaymentIntentResponseDto>
+           CreatePaymentIntentAsync(
+               int senderOrderId)
+        {
+            var order =
+                await _repo
+                .GetSenderOrderAsync(
+                    senderOrderId);
 
-        //    if (order == null)
-        //        throw new Exception(
-        //            "Order not found");
+            if (order == null)
+                throw new Exception(
+                    "Order not found");
 
-        //    decimal amount = 50;
+            decimal amount = 50;
 
-        //    decimal gstAmount =
-        //        amount * 0.18m;
+            decimal gstAmount =
+                amount * 0.18m;
 
-        //    decimal totalAmount =
-        //        amount + gstAmount;
+            decimal totalAmount =
+                amount + gstAmount;
 
-        //    long stripeAmount =
-        //        (long)(totalAmount * 100);
+            long stripeAmount =
+                (long)(totalAmount * 100);
 
-        //    var options =
-        //        new PaymentIntentCreateOptions
-        //        {
-        //            Amount = stripeAmount,
+            var options =
+                new PaymentIntentCreateOptions
+                {
+                    Amount = stripeAmount,
 
-        //            Currency = "inr",
+                    Currency = "inr",
 
-        //            AutomaticPaymentMethods =
-        //                new PaymentIntentAutomaticPaymentMethodsOptions
-        //                {
-        //                    Enabled = true
-        //                },
+                    AutomaticPaymentMethods =
+                        new PaymentIntentAutomaticPaymentMethodsOptions
+                        {
+                            Enabled = true
+                        },
 
-        //            Metadata =
-        //                new Dictionary<string, string>
-        //                {
-        //                    {
-        //                        "senderOrderId",
-        //                        senderOrderId
-        //                        .ToString()
-        //                    }
-        //                }
-        //        };
+                    Metadata =
+                        new Dictionary<string, string>
+                        {
+                            {
+                                "senderOrderId",
+                                senderOrderId
+                                .ToString()
+                            }
+                        }
+                };
 
-        //    var stripeSecretKey = _configuration["Stripe:SecretKey"];
-        //    var stripeClient = new StripeClient(stripeSecretKey);
-        //    var service = new PaymentIntentService(stripeClient);
+            var stripeSecretKey = _configuration["Stripe:SecretKey"];
+            var stripeClient = new StripeClient(stripeSecretKey);
+            var service = new PaymentIntentService(stripeClient);
 
-        //    var paymentIntent =
-        //        await service
-        //        .CreateAsync(options);
+            var paymentIntent =
+                await service
+                .CreateAsync(options);
 
-        //    return new
-        //        SenderPaymentIntentResponseDto
-        //    {
-        //        ClientSecret =
-        //            paymentIntent.ClientSecret,
+            return new
+                SenderPaymentIntentResponseDto
+            {
+                ClientSecret =
+                    paymentIntent.ClientSecret,
 
-        //        PaymentIntentId =
-        //            paymentIntent.Id
-        //    };
-        //}
+                PaymentIntentId =
+                    paymentIntent.Id
+            };
+        }
 
-        //public async Task<bool>
-        //    ConfirmPaymentAsync(
-        //        ConfirmSenderPaymentDto dto)
-        //{
-        //    var order =
-        //        await _repo
-        //        .GetSenderOrderAsync(
-        //            dto.SenderOrderId);
+        public async Task<bool>
+            ConfirmPaymentAsync(
+                ConfirmSenderPaymentDto dto)
+        {
+            var order =
+                await _repo
+                .GetSenderOrderAsync(
+                    dto.SenderOrderId);
 
-        //    if (order == null)
-        //        throw new Exception(
-        //            "Order not found");
+            if (order == null)
+                throw new Exception(
+                    "Order not found");
 
-        //    decimal amount = 50;
+            decimal amount = 50;
 
-        //    decimal gstAmount =
-        //        amount * 0.18m;
+            decimal gstAmount =
+                amount * 0.18m;
 
-        //    decimal totalAmount =
-        //        amount + gstAmount;
+            decimal totalAmount =
+                amount + gstAmount;
 
-        //    var payment =
-        //        new SenderOrderPayment
-        //        {
-        //            SenderOrderId =
-        //                dto.SenderOrderId,
+            var payment =
+                new SenderOrderPayment
+                {
+                    SenderOrderId =
+                        dto.SenderOrderId,
 
-        //            StripePaymentIntentId =
-        //                dto.StripePaymentIntentId,
+                    StripePaymentIntentId =
+                        dto.RazorPayPaymentIntentId,
 
-        //            Amount =
-        //                amount,
+                    Amount =
+                        amount,
 
-        //            GstAmount =
-        //                gstAmount,
+                    GstAmount =
+                        gstAmount,
 
-        //            TotalAmount =
-        //                totalAmount,
+                    TotalAmount =
+                        totalAmount,
 
-        //            PaymentMethod =
-        //                dto.PaymentMethod,
+                    PaymentMethod =
+                        dto.PaymentMethod,
 
-        //            PaymentStatus =
-        //                "Paid",
+                    PaymentStatus =
+                        "Paid",
 
-        //            PaidAt =
-        //                DateTime.UtcNow
-        //        };
+                    PaidAt =
+                        DateTime.UtcNow
+                };
 
-        //    await _repo
-        //                    .AddSenderOrderPaymentAsync(
-        //                        payment);
+            await _repo
+                            .AddSenderOrderPaymentAsync(
+                                payment);
 
-        //    order.TransporterRegId = dto.TransporterRegId;
-        //    order.TransporterPlanId = dto.TransporterPlanId;
-        //    order.OrderStatus = "Booked";
+            order.TransporterRegId = dto.TransporterRegId;
+            order.TransporterPlanId = dto.TransporterPlanId;
+            order.OrderStatus = "Booked";
 
-        //    await _repo
-        //        .SaveChangesAsync();
+            await _repo
+                .SaveChangesAsync();
 
-        //    return true;
-        //}
+            return true;
+        }
 
         // sender order confirmation
 
-        public async Task
-     <SenderOrderConfirmationDto>
-     GetOrderConfirmationAsync(
-         int senderOrderId)
+        public async Task<SenderOrderConfirmationDto> GetOrderConfirmationAsync(
+    int senderOrderId)
         {
             var result =
                 await _repo
@@ -320,6 +318,15 @@ namespace mytown.Services.Implementations
             if (!order.TransporterRegId.HasValue)
                 throw new Exception(
                     "Transporter not assigned");
+
+            // ✅ NEW: every transporter of the order (1, 2 or 3). Old orders: just the one on the order.
+            var legs = await _repo.GetLegsBySenderOrderIdAsync(senderOrderId);
+
+            var transporters = legs.Count > 0
+                ? legs.Select(l => new { l.TransporterRegId, l.LegNumber }).ToList()
+                : new[] { new { TransporterRegId = order.TransporterRegId.Value, LegNumber = 1 } }.ToList();
+
+            int totalLegs = transporters.Count;
 
             // Notify Sender
 
@@ -341,25 +348,29 @@ namespace mytown.Services.Implementations
                         DateTime.UtcNow
                 });
 
-            // Notify Transporter
+            // ✅ CHANGED: Notify EVERY transporter
+            foreach (var t in transporters)
+            {
+                string legText = totalLegs > 1 ? $" (leg {t.LegNumber} of {totalLegs})" : "";
 
-            await _repo.AddTransporterNotificationAsync(
-                new TransporterDBNotifications
-                {
-                    TransporterRegId =
-                        order.TransporterRegId.Value,
+                await _repo.AddTransporterNotificationAsync(
+                    new TransporterDBNotifications
+                    {
+                        TransporterRegId =
+                            t.TransporterRegId,
 
-                    Title =
-                        "New Shipment Assigned",
+                        Title =
+                            "New Shipment Assigned",
 
-                    Message =
-                        $"New shipment #{order.SenderOrderId} has been assigned to you.",
+                        Message =
+                            $"New shipment #{order.SenderOrderId}{legText} has been assigned to you.",
 
-                    IsRead = false,
+                        IsRead = false,
 
-                    CreatedDate =
-                        DateTime.UtcNow
-                });
+                        CreatedDate =
+                            DateTime.UtcNow
+                    });
+            }
 
             await _repo.SaveChangesAsync();
 
@@ -370,35 +381,152 @@ namespace mytown.Services.Implementations
                 var sender =
                     await _repo.GetSenderByIdAsync(order.SenderRegId);
 
-                var transporter =
-                    await _repo.GetTransporterByIdAsync(
-                        order.TransporterRegId.Value);
-
                 // Sender mail
                 await _emailService.SendSenderOrderConfirmationAsync(
                     sender.Email,
                     sender.SenderName,
                     result
                 );
-
-                // Transporter mail
-                await _emailService.SendTransporterAssignmentAsync(
-                    transporter.Email,
-                    transporter.TransporterName,
-                    result
-                );
             }
             catch (Exception ex)
             {
                 _logger.LogError(
-       ex,
-       "Failed to send order confirmation emails for SenderOrderId: {SenderOrderId}",
-       senderOrderId
-   );
+                    ex,
+                    "Failed to send sender confirmation email for SenderOrderId: {SenderOrderId}",
+                    senderOrderId
+                );
+            }
+
+            // ✅ CHANGED: Transporter mail for EVERY transporter.
+            // Each one is in its own try, so one failed email does not stop the others.
+            foreach (var t in transporters)
+            {
+                try
+                {
+                    var transporter =
+                        await _repo.GetTransporterByIdAsync(t.TransporterRegId);
+
+                    await _emailService.SendTransporterAssignmentAsync(
+                        transporter.Email,
+                        transporter.TransporterName,
+                        result
+                    );
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(
+                        ex,
+                        "Failed to send assignment email to transporter {TransporterRegId} for SenderOrderId: {SenderOrderId}",
+                        t.TransporterRegId,
+                        senderOrderId
+                    );
+                }
             }
 
             return result;
         }
+
+        //     public async Task
+        //  <SenderOrderConfirmationDto>
+        //  GetOrderConfirmationAsync(
+        //      int senderOrderId)
+        //     {
+        //         var result =
+        //             await _repo
+        //             .GetOrderConfirmationAsync(
+        //                 senderOrderId);
+
+        //         var order =
+        //             await _repo
+        //             .GetSenderOrderAsync(
+        //                 senderOrderId);
+
+        //         if (order == null)
+        //             throw new Exception(
+        //                 "Order not found");
+
+        //         if (!order.TransporterRegId.HasValue)
+        //             throw new Exception(
+        //                 "Transporter not assigned");
+
+        //         // Notify Sender
+
+        //         await _repo.AddSenderNotificationAsync(
+        //             new SenderDBNotifications
+        //             {
+        //                 SenderRegId =
+        //                     order.SenderRegId,
+
+        //                 Title =
+        //                     "Booking Confirmed",
+
+        //                 Message =
+        //                     $"Your shipment #{order.SenderOrderId} has been booked successfully.",
+
+        //                 IsRead = false,
+
+        //                 CreatedDate =
+        //                     DateTime.UtcNow
+        //             });
+
+        //         // Notify Transporter
+
+        //         await _repo.AddTransporterNotificationAsync(
+        //             new TransporterDBNotifications
+        //             {
+        //                 TransporterRegId =
+        //                     order.TransporterRegId.Value,
+
+        //                 Title =
+        //                     "New Shipment Assigned",
+
+        //                 Message =
+        //                     $"New shipment #{order.SenderOrderId} has been assigned to you.",
+
+        //                 IsRead = false,
+
+        //                 CreatedDate =
+        //                     DateTime.UtcNow
+        //             });
+
+        //         await _repo.SaveChangesAsync();
+
+
+        //         // EMAIL TRIGGER
+        //         try
+        //         {
+        //             var sender =
+        //                 await _repo.GetSenderByIdAsync(order.SenderRegId);
+
+        //             var transporter =
+        //                 await _repo.GetTransporterByIdAsync(
+        //                     order.TransporterRegId.Value);
+
+        //             // Sender mail
+        //             await _emailService.SendSenderOrderConfirmationAsync(
+        //                 sender.Email,
+        //                 sender.SenderName,
+        //                 result
+        //             );
+
+        //             // Transporter mail
+        //             await _emailService.SendTransporterAssignmentAsync(
+        //                 transporter.Email,
+        //                 transporter.TransporterName,
+        //                 result
+        //             );
+        //         }
+        //         catch (Exception ex)
+        //         {
+        //             _logger.LogError(
+        //    ex,
+        //    "Failed to send order confirmation emails for SenderOrderId: {SenderOrderId}",
+        //    senderOrderId
+        //);
+        //         }
+
+        //         return result;
+        //     }
 
         // sender package delivery status
 

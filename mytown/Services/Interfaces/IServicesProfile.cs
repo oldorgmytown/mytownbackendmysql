@@ -21,6 +21,28 @@ namespace mytown.Services.Interfaces
         // edit service type
         //latets
         Task<bool> UpdateServiceAsync(UpdateServiceDto dto);
-       
+
+        // ---------- Service enquiry ----------
+
+        
+
+        Task<EnquiryFormDataDto?> GetEnquiryFormDataAsync(int busRegId, int serviceId);
+
+        Task<AvailableDatesDto?> GetEnquiryAvailableDatesAsync(
+            int busRegId, int serviceId, int year, int month);
+
+        Task<AvailableSlotsDto?> GetEnquiryAvailableSlotsAsync(
+            int busRegId, int serviceId, DateTime date);
+
+        Task<EnquiryResult> AddServiceEnquiryAsync(CreateServiceEnquiryDto dto);
+
+        Task<BusinessServiceEnquiriesResponseDto> GetBusinessServiceEnquiriesAsync(
+    int busRegId, string? status, int? serviceId, string? serviceType);
+
+        Task<List<BusinessServiceEnquiryListDto>> GetShopperServiceEnquiriesAsync(int shopperRegId);
+
+        Task<EnquiryResult> RespondToServiceEnquiryAsync(RespondServiceEnquiryDto dto);
+
+
     }
 }

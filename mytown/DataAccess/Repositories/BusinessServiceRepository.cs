@@ -45,7 +45,7 @@ namespace mytown.DataAccess.Repositories
                     existingProfile.BusServId = dto.BusServId;
                     existingProfile.BusinessName = dto.BusinessName;
                     existingProfile.BusinessLocation = dto.BusinessLocation;
-                   existingProfile.ServiceDescription = dto.ServiceDescription;
+                    existingProfile.ServiceDescription = dto.ServiceDescription;
                     existingProfile.YearsOfExperience = dto.YearsOfExperience;
                     existingProfile.GovtIdDocument = dto.GovtIdDocument;
                     existingProfile.ProfessionalLicense = dto.ProfessionalLicense;
@@ -154,7 +154,7 @@ namespace mytown.DataAccess.Repositories
             var profile = await _context.ServiceProfiles
                 .FirstOrDefaultAsync(x => x.BusRegId == busRegId);
 
-          
+
 
             var result = new ServiceProfileDetailsDto
             {
@@ -168,10 +168,10 @@ namespace mytown.DataAccess.Repositories
                     business.BusinessState,
                     business.BusinessCountry
                 }.Where(x => !string.IsNullOrWhiteSpace(x))),
-                
+
                 BusinessMobileNo = business.BusMobileNo,
                 BusinessEmail = business.BusEmail,
-               ServiceDescription = profile?.ServiceDescription ?? string.Empty,
+                ServiceDescription = profile?.ServiceDescription ?? string.Empty,
                 BusServId = profile?.BusServId ?? 0,
                 YearsOfExperience = profile?.YearsOfExperience ?? 0,
                 GovtIdDocument = profile?.GovtIdDocument ?? string.Empty,
@@ -245,7 +245,7 @@ namespace mytown.DataAccess.Repositories
             if (service == null)
                 return false;
 
-           
+
             service.ServiceTypeDescription = dto.ServiceTypeDescription;
             service.InspectionFee = dto.InspectionFee;
             service.StartingPrice = dto.StartingPrice;
@@ -256,6 +256,197 @@ namespace mytown.DataAccess.Repositories
 
             return true;
         }
+
+
+
+
+        // ---------- Service enquiry ----------
+
+
+        public async Task<Service?> GetEnquiryServiceAsync(int serviceId, int busRegId)
+        {
+            return await _context.Service
+                .AsNoTracking()
+                .FirstOrDefaultAsync(s =>
+                    s.ServiceId == serviceId &&
+                    s.BusRegId == busRegId);
+        }
+
+        public async Task<ServiceProfile?> GetEnquiryProfileAsync(int busRegId, int busServId)
+        {
+            return await _context.ServiceProfiles
+                .AsNoTracking()
+                .FirstOrDefaultAsync(p =>
+                    p.BusRegId == busRegId &&
+                    p.BusServId == busServId);
+        }
+
+        public async Task<List<ServiceBlockedSlot>> GetBlockedSlotsAsync(
+            int serviceProfileId, DateTime startDate, DateTime endDate)
+        {
+            return await _context.ServiceBlockedSlots
+                .AsNoTracking()
+                .Where(b =>
+                    b.ServiceProfileId == serviceProfileId &&
+                    b.BlockedDate >= startDate.Date &&
+                    b.BlockedDate < endDate.Date.AddDays(1))
+                .ToListAsync();
+        }
+
+        public async Task<List<BookedSlotDto>> GetBookedSlotsAsync(
+            int serviceProfileId, DateTime startDate, DateTime endDate)
+        {
+            var statuses = new[] { "Pending", "Accepted", "Rescheduled" };
+
+            return await _context.ServiceEnquiries
+                .AsNoTracking()
+                .Where(e =>
+                    e.ServiceProfileId == serviceProfileId &&
+                    statuses.Contains(e.Status) &&
+                    (e.ConfirmedDate ?? e.PreferredDate) >= startDate.Date &&
+                    (e.ConfirmedDate ?? e.PreferredDate) < endDate.Date.AddDays(1))
+                .Select(e => new BookedSlotDto
+                {
+                    Date = e.ConfirmedDate ?? e.PreferredDate,
+                    Time = e.ConfirmedTimeSlot ?? e.PreferredTimeSlot
+                })
+                .ToListAsync();
+        }
+
+        public async Task AddServiceEnquiryAsync(ServiceEnquiry enquiry)
+        {
+            await _context.ServiceEnquiries.AddAsync(enquiry);
+            await _context.SaveChangesAsync();
+        }
+
+        public async Task<EnquiryNotificationInfo?> GetEnquiryNotificationInfoAsync(
+    ServiceEnquiry enquiry)
+        {
+            // TODO: Fetch business email and name using enquiry.BusRegId.
+            // TODO: Fetch shopper name and phone using enquiry.ShopperRegId.
+            // TODO: Fetch selected address using enquiry.ShopperAddressId,
+            //       otherwise fetch the shopper's default address.
+
+            return new EnquiryNotificationInfo
+            {
+                BusinessEmail = null,
+                BusinessName = null,
+                ShopperName = null,
+                ShopperPhone = null,
+                ShopperAddress = null
+            };
+        }
+
+        public async Task<List<BusinessServiceEnquiryListDto>> GetBusinessServiceEnquiriesAsync(int busRegId)
+        {
+            return await _context.ServiceEnquiries
+                .Where(x => x.BusRegId == busRegId)
+                .Select(x => new BusinessServiceEnquiryListDto
+                {
+                    EnquiryId = x.EnquiryId,
+                    ServiceId = x.ServiceId,
+                    ServiceName = x.ServiceName,
+                    NumberOfUnits = x.NumberOfUnits,
+                    PreferredDate = x.PreferredDate,
+                    PreferredTimeSlot = x.PreferredTimeSlot.ToString(@"hh\:mm"),
+                    ServiceLocation = x.ServiceLocation,
+                    CustomerName = "",
+                    CustomerAddress = null,
+                    Status = x.Status,
+                    CreatedDate = x.CreatedDate
+                })
+                .ToListAsync();
+        }
+
+        public async Task<List<BusinessServiceEnquiryListDto>> GetShopperServiceEnquiriesAsync(int shopperRegId)
+        {
+            return await _context.ServiceEnquiries
+                .Where(x => x.ShopperRegId == shopperRegId)
+                .OrderByDescending(x => x.CreatedDate)
+                .Select(x => new BusinessServiceEnquiryListDto
+                {
+                    EnquiryId = x.EnquiryId,
+                    ShopperRegId = x.ShopperRegId,
+                    BusRegId = x.BusRegId,
+                    ServiceId = x.ServiceId,
+                    ServiceName = x.ServiceName,
+                    NumberOfUnits = x.NumberOfUnits,
+                    PreferredDate = x.PreferredDate,
+                    PreferredTimeSlot = x.PreferredTimeSlot.ToString(@"hh\:mm"),
+                    ServiceLocation = x.ServiceLocation,
+                    CustomerName = "",
+                    CustomerAddress = null,
+                    Status = x.Status,
+                    CreatedDate = x.CreatedDate
+                })
+                .ToListAsync();
+        }
+
+        public async Task<List<BusinessServiceEnquiryListDto>> GetAllServiceEnquiriesAsync(
+            int? busRegId, int? shopperRegId)
+        {
+            var query = _context.ServiceEnquiries.AsQueryable();
+
+            if (busRegId.HasValue)
+                query = query.Where(x => x.BusRegId == busRegId.Value);
+
+            if (shopperRegId.HasValue)
+                query = query.Where(x => x.ShopperRegId == shopperRegId.Value);
+
+            return await query
+                .OrderByDescending(x => x.CreatedDate)
+                .Select(x => new BusinessServiceEnquiryListDto
+                {
+                    EnquiryId = x.EnquiryId,
+                    ShopperRegId = x.ShopperRegId,
+                    BusRegId = x.BusRegId,
+                    ServiceId = x.ServiceId,
+                    ServiceName = x.ServiceName,
+                    NumberOfUnits = x.NumberOfUnits,
+                    PreferredDate = x.PreferredDate,
+                    PreferredTimeSlot = x.PreferredTimeSlot.ToString(@"hh\:mm"),
+                    ServiceLocation = x.ServiceLocation,
+                    CustomerName = "",
+                    CustomerAddress = null,
+                    Status = x.Status,
+                    CreatedDate = x.CreatedDate
+                })
+                .ToListAsync();
+        }
+
+        public async Task<ServiceEnquiry?> GetEnquiryByIdAsync(int enquiryId)
+        {
+            return await _context.ServiceEnquiries
+                .FirstOrDefaultAsync(e => e.EnquiryId == enquiryId);
+        }
+
+        // one SaveChanges = one transaction: enquiry update + blocked slot change together
+        public async Task SaveEnquiryResponseAsync(ServiceEnquiry enquiry, ServiceBlockedSlot? blockedSlot)
+        {
+            // drop any block this enquiry created earlier, then add the new one (if any)
+            var old = await _context.ServiceBlockedSlots
+                .Where(b => b.EnquiryId == enquiry.EnquiryId)
+                .ToListAsync();
+            _context.ServiceBlockedSlots.RemoveRange(old);
+
+            if (blockedSlot != null)
+                _context.ServiceBlockedSlots.Add(blockedSlot);
+
+            await _context.SaveChangesAsync();
+        }
+
+        public async Task<ShopperContactDto?> GetShopperContactAsync(int shopperRegId)
+        {
+            return await _context.ShopperRegisters
+                .AsNoTracking()
+                .Where(s => s.ShopperRegId == shopperRegId)
+                .Select(s => new ShopperContactDto
+                {
+                    Name = s.Username,
+                    Email = s.Email
+                })
+                .FirstOrDefaultAsync();
+        }
+
     }
-    //need to add next prod
 }

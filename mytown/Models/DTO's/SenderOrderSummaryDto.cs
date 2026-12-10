@@ -1,4 +1,6 @@
-﻿namespace mytown.DTOs
+﻿using mytown.Models.DTO_s;
+
+namespace mytown.DTOs
 {
     public class SenderOrderSummaryDto
     {
@@ -36,5 +38,9 @@
         public decimal TransportCharge { get; set; }
         public decimal GstAmount { get; set; }
         public decimal TotalAmount { get; set; }
+
+        // ✅ NEW: all transporters of the order (1, 2 or 3)
+        public int HopCount { get; set; }
+        public List<SenderSummaryHopDto> Hops { get; set; } = new();
     }
 }
