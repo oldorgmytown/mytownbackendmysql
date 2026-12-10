@@ -405,14 +405,18 @@ namespace mytown.DataAccess.Repositories
             ).AsNoTracking().ToListAsync();
 
             // ── B. LATER HUB rows (✅ NEW): a Delivered, non-final leg that ends at this hub ──
+            // ── B. LATER HUB rows: previous leg Delivered at this hub; show the NEXT leg's (assigned) transporter ──
             var laterRows = await (
-                from l in _context.SenderOrderLegs
+                from l in _context.SenderOrderLegs                       // l  = leg that delivered to this hub
+                join nl in _context.SenderOrderLegs                      // nl = next leg, picks up from this hub
+                    on new { l.SenderOrderId, Next = l.LegNumber + 1 }
+                    equals new { nl.SenderOrderId, Next = nl.LegNumber }
                 join so in _context.SenderOrders on l.SenderOrderId equals so.SenderOrderId
                 join s in _context.SenderRegisters on so.SenderRegId equals s.SenderRegId
-                join t in _context.TransporterRegisters on l.TransporterRegId equals t.TransporterRegId
+                join t in _context.TransporterRegisters on nl.TransporterRegId equals t.TransporterRegId
 
                 where !l.IsFinalLeg
-                      && l.LegStatus == "Delivered"               // shown at the next hub only after the transporter delivered
+                      && l.LegStatus == "Delivered"                      // shown here only after the previous transporter delivered
                       && so.OrderStatus == "Booked"
                       && (hubPin == null || l.ToPin == hubPin)
                       && (!year.HasValue || so.CreatedAt.Year == year.Value)
@@ -423,16 +427,16 @@ namespace mytown.DataAccess.Repositories
                     so.SenderOrderId,
                     OrderDate = so.CreatedAt,
                     so.DeliveryStatus,
-                    t.TransporterRegId,                            // the transporter who delivered to THIS hub
+                    t.TransporterRegId,                                  // the ASSIGNED (next) transporter
                     t.TransporterName,
-                    PickupDate = (DateTime?)l.PlannedStart,
-                    EstimatedDeliveryDate = (DateTime?)l.PlannedArrival,
+                    PickupDate = (DateTime?)nl.PlannedStart,
+                    EstimatedDeliveryDate = (DateTime?)nl.PlannedArrival,
                     so.SenderRegId,
                     s.SenderName,
                     so.PickupTown,
                     so.PickupCity,
-                    LegNumber = l.LegNumber,
-                    LegStatus = l.LegStatus,
+                    LegNumber = l.LegNumber,                             // hub stage (1 = hub after leg 1)
+                    LegStatus = nl.LegStatus,                            // status of the next leg
 
                     HubStatusDb = _context.HubSenderOrderVerifications
                         .Where(v => v.SenderOrderId == so.SenderOrderId && v.LegNumber == l.LegNumber)

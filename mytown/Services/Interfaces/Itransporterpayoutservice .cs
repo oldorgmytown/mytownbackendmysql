@@ -6,5 +6,8 @@ namespace mytown.Services.Interfaces
     public interface ITransporterPayoutService
     {
         Task<TriggerPayoutResponseDto> CreatePayoutAsync(int storeOrderId);
+
+        Task<TriggerPayoutResponseDto> CreateSenderLegPayoutsAsync(int senderOrderId);
+        
     }
 }

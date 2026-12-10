@@ -248,15 +248,18 @@ public class TransporterPayoutService : ITransporterPayoutService
     {
         var legs = await _repository.GetLegsByStoreOrderIdAsync(storeOrderId);
 
-        // old order with no legs: exactly the old behaviour
         if (legs.Count == 0)
             return await PayOldOrderAsync(storeOrderId);
+
+        // hubs that have verified the package: 1 = hub where leg 1 ended, 2 = where leg 2 ended
+        var verifiedHubStages = await _repository.GetVerifiedHubStagesAsync(storeOrderId);
 
         var payableLegs = legs
             .Where(l => !l.IsPaid
                      && l.LegStatus == "Delivered"
-                     && (l.IsFinalLeg || l.HubStatus == "Reached hub" || l.HubStatus == "Handed over"))
+                     && (l.IsFinalLeg || verifiedHubStages.Contains(l.LegNumber)))
             .ToList();
+       
 
         if (payableLegs.Count == 0)
         {
@@ -587,6 +590,145 @@ public class TransporterPayoutService : ITransporterPayoutService
                 Message = ex.Message
             };
         }
+    }
+
+    //for sender multiple transporter payout
+
+    public async Task<TriggerPayoutResponseDto> CreateSenderLegPayoutsAsync(int senderOrderId)
+    {
+        var legs = await _repository.GetSenderLegsAsync(senderOrderId);
+
+        if (legs.Count == 0)
+        {
+            return new TriggerPayoutResponseDto
+            {
+                Success = false,
+                Message = "No transporter legs found for this sender order."
+            };
+        }
+
+        var verifiedHubStages = await _repository.GetVerifiedSenderHubStagesAsync(senderOrderId);
+
+        // payable = Delivered, not paid, and either the final leg or its end hub has "Transporter verified" ticked
+        var payableLegs = legs
+            .Where(l => !l.IsPaid
+                     && l.LegStatus == "Delivered"
+                     && (l.IsFinalLeg || verifiedHubStages.Contains(l.LegNumber)))
+            .ToList();
+
+        if (payableLegs.Count == 0)
+        {
+            return new TriggerPayoutResponseDto
+            {
+                Success = true,
+                Message = "No transporter payout is due yet."
+            };
+        }
+
+        var messages = new List<string>();
+        bool allSucceeded = true;
+        TriggerPayoutResponseDto? last = null;
+
+        foreach (var leg in payableLegs)
+        {
+            var result = await PaySenderLegAsync(senderOrderId, leg);
+            last = result;
+
+            if (!result.Success) allSucceeded = false;
+            messages.Add($"Leg {leg.LegNumber}: {result.Message}");
+        }
+
+        last!.Success = allSucceeded;
+        last.Message = string.Join(" | ", messages);
+        return last;
+    }
+
+    private async Task<TriggerPayoutResponseDto> PaySenderLegAsync(int senderOrderId, SenderOrderLeg leg)
+    {
+        // 1. Prevent duplicate payout for this leg
+        var existing = await _repository.GetPayoutBySenderLegIdAsync(leg.SenderOrderLegId);
+
+        if (existing != null)
+        {
+            bool failedBefore = existing.Status == StorePayoutStatus.Failed;
+
+            if (!failedBefore)
+            {
+                leg.IsPaid = true;
+                leg.PaidAt ??= DateTime.UtcNow;
+                await _repository.SaveAsync();
+            }
+
+            return new TriggerPayoutResponseDto
+            {
+                Success = !failedBefore,
+                TransferId = existing.TransferId,
+                CfTransferId = existing.CfTransferId,
+                Status = existing.Status,
+                TransferAmount = existing.Amount,
+                TransferUtr = existing.TransferUtr,
+                Message = failedBefore
+                    ? "An earlier payout attempt for this leg failed."
+                    : "Payout already exists for this leg."
+            };
+        }
+
+        // 2. Beneficiary and amount
+        var beneficiaryId = await _repository.GetBeneficiaryIdAsync(leg.TransporterRegId);
+
+        if (string.IsNullOrWhiteSpace(beneficiaryId))
+        {
+            return new TriggerPayoutResponseDto
+            {
+                Success = false,
+                Message = "Cashfree beneficiary is not configured for this transporter."
+            };
+        }
+
+        if (leg.LegCost <= 0)
+        {
+            return new TriggerPayoutResponseDto
+            {
+                Success = false,
+                Message = "Invalid transporter payout amount."
+            };
+        }
+
+        // 3. Unique transfer id per leg
+        var transferId = $"MYTOWN_TRANSPORTER_SENDER_{senderOrderId}_LEG_{leg.LegNumber}";
+
+        // 4. Create the payout record BEFORE calling Cashfree
+        var payout = new TransporterPayout
+        {
+            StoreOrderId = null,
+            SenderOrderId = senderOrderId,
+            SenderOrderLegId = leg.SenderOrderLegId,
+            OrderType = "SenderOrder",                     // use the same text your old sender payouts use
+            TransporterRegId = leg.TransporterRegId,
+            BeneficiaryId = beneficiaryId,
+            Amount = leg.LegCost,
+            TransferId = transferId,
+            Status = StorePayoutStatus.Pending,
+            CreatedDate = DateTime.UtcNow
+        };
+
+        await _repository.AddPayoutAsync(payout);
+        await _repository.SaveAsync();
+
+        // 5. Pay through Cashfree (the shared helper of the store payout)
+        var response = await SendToCashfreeAsync(
+            payout, transferId, leg.LegCost, beneficiaryId,
+            $"Transporter payout for Sender Order {senderOrderId} leg {leg.LegNumber}");
+
+        // 6. Mark the leg paid only when Cashfree accepted it
+        if (response.Success)
+        {
+            leg.IsPaid = true;
+            leg.PaidAt = DateTime.UtcNow;
+            await _repository.SaveAsync();
+        }
+
+        return response;
     }
 }
     

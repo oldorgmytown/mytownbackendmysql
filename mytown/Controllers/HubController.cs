@@ -121,7 +121,7 @@ namespace mytown.Controllers
 
         [HttpPut("save-store-orders_verification")]
         public async Task<IActionResult> SaveVerification(
-    int storeOrderId, [FromBody] SaveHubVerificationDto dto)
+int storeOrderId, [FromBody] SaveHubVerificationDto dto)
         {
             // 1. Save all verification checks first
             var result = await _hubService.SaveVerificationAsync(storeOrderId, dto);
@@ -131,17 +131,24 @@ namespace mytown.Controllers
                     ? NotFound(new { message = result.Error })
                     : BadRequest(new { message = result.Error });
 
-            // 2. Package not verified: nothing more to do
-            if (!dto.TransporterVerified)
-                return Ok(result.Data);
-
             bool isOriginHub = result.Data!.LegNumber == 0;
 
-            // a middle hub that is not verified yet has nothing to pay
-            if (!isOriginHub && result.Data.HubStatus == "New")
-                return Ok(result.Data);
+            // 2. Decide whether a payout is due
+            if (isOriginHub)
+            {
+                // origin hub: business payout, only when "Transporter verified" is ticked (as today)
+                if (!dto.TransporterVerified)
+                    return Ok(result.Data);
+            }
+            else
+            {
+                // middle hub: the transporter who delivered here is paid once the hub has verified the package
+                if (result.Data.HubStatus != "Package Reached Hub" &&
+                    result.Data.HubStatus != "Handed Over")
+                    return Ok(result.Data);
+            }
 
-            // 3. Package verified: trigger payout
+            // 3. Trigger payout
             try
             {
                 // origin hub = business payout (as today); middle hub = transporter payout
@@ -176,9 +183,24 @@ namespace mytown.Controllers
         }
 
         // PUT: api/hub/sender-orders/12/verification
+        //[HttpPut("save-sender-orders-verification")]
+        //public async Task<IActionResult> SaveSenderVerification(
+        //    int senderOrderId, [FromBody] SaveHubVerificationDto dto)
+        //{
+        //    var result = await _hubService.SaveSenderVerificationAsync(senderOrderId, dto);
+
+        //    if (!result.Success)
+        //        return result.Error == "Sender order not found."
+        //            ? NotFound(new { message = result.Error })
+        //            : BadRequest(new { message = result.Error });
+
+        //    return Ok(result.Data);
+        //}
+
+
         [HttpPut("save-sender-orders-verification")]
         public async Task<IActionResult> SaveSenderVerification(
-            int senderOrderId, [FromBody] SaveHubVerificationDto dto)
+    int senderOrderId, [FromBody] SaveHubVerificationDto dto)
         {
             var result = await _hubService.SaveSenderVerificationAsync(senderOrderId, dto);
 
@@ -187,9 +209,26 @@ namespace mytown.Controllers
                     ? NotFound(new { message = result.Error })
                     : BadRequest(new { message = result.Error });
 
+            // transporter who delivered to this (later) hub is paid when the hub verifies the package
+            if (result.Data!.LegNumber >= 1 &&
+        (result.Data.HubStatus == "Package Reached Hub" || result.Data.HubStatus == "Handed Over"))
+            
+                {
+                try
+                {
+                    var payout = await _transporterPayoutService.CreateSenderLegPayoutsAsync(senderOrderId);
+
+                    if (!payout.Success)
+                        _logger.LogWarning("Sender payout failed for {Id}: {Message}", senderOrderId, payout.Message);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Sender payout threw for {Id}", senderOrderId);
+                }
+            }
+
             return Ok(result.Data);
         }
-
         // GET: api/hub/store-orders/490/details
         [HttpGet("get-store-orders-details")]
         public async Task<IActionResult> GetStoreOrderDetails(int storeOrderId)
