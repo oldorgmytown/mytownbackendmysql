@@ -10,7 +10,7 @@ using mytown.Services.Interfaces;
 
 namespace mytown.Controllers
 {
-    [Authorize]
+    //[Authorize]
     [Route("api/connections")]
     [ApiController]
     public class ConnectionsController :ControllerBase

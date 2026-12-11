@@ -10,7 +10,7 @@ using System.Globalization;
 
 namespace mytown.Controllers
 {
-    [Authorize]
+    //[Authorize]
     [ApiController]
     [Route("api/businessservices")]
     public class BusinessServiceController : ControllerBase
