@@ -49,6 +49,6 @@ namespace mytown.DataAccess.Interfaces
 
         Task SaveEnquiryResponseAsync(ServiceEnquiry enquiry, ServiceBlockedSlot? blockedSlot);
 
-        Task<ShopperContactDto?> GetShopperContactAsync(int shopperRegId);
+        Task<ShopperContactDto?> GetShopperContactAsync(ServiceEnquiry enquiry);
     }
 }

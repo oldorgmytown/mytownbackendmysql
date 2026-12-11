@@ -279,6 +279,12 @@ namespace mytown.Services.Implementations
                 return EnquiryResult.Fail(
                     EnquiryError.NotFound, "Selected service or profile not found.");
 
+            // exactly one sender: a shopper OR a guest
+            if (dto.ShopperRegId.HasValue == dto.GuestRegId.HasValue)
+                return EnquiryResult.Fail(EnquiryError.BadRequest, "Send either ShopperRegId or GuestRegId.");
+
+            bool isGuest = dto.GuestRegId.HasValue;
+
             if (!TimeSpan.TryParseExact(
                     dto.PreferredTimeSlot,
                     new[] { @"hh\:mm", @"h\:mm", @"hh\:mm\:ss" },
@@ -317,6 +323,9 @@ namespace mytown.Services.Implementations
             var enquiry = new ServiceEnquiry
             {
                 ShopperRegId = dto.ShopperRegId,
+                GuestRegId = dto.GuestRegId,
+                IsGuestEnquiry = isGuest,
+
                 ServiceProfileId = profile.ServiceProfileId,
                 BusRegId = dto.BusRegId,
                 BusServId = service.BusServId,
@@ -325,9 +334,12 @@ namespace mytown.Services.Implementations
                 NumberOfUnits = dto.NumberOfUnits,
                 PreferredDate = date,
                 PreferredTimeSlot = preferredTime,
-                ServiceLocation = dto.ServiceLocation,
-                Message = dto.Message,
-                ShopperAddressId = dto.ShopperAddressId,
+                ServiceLocation = dto.ServiceLocation.Trim(),
+                Message = dto.Message.Trim(),
+              //  ShopperAddressId = dto.ShopperAddressId,
+
+                // guests have one address, stored on their guest_registers row
+                ShopperAddressId = isGuest ? null : dto.ShopperAddressId,
                 Status = "Pending",
                 CreatedDate = DateTime.Now
             };
@@ -416,7 +428,7 @@ namespace mytown.Services.Implementations
         public async Task<EnquiryResult> RespondToServiceEnquiryAsync(RespondServiceEnquiryDto dto)
         {
             // 1) validate the action
-            var allowed = new[] { "Accepted", "Rejected", "Rescheduled" };
+            var allowed = new[] { "Accepted", "Rejected" };
             var status = allowed.FirstOrDefault(a =>
                 a.Equals(dto.Action?.Trim(), StringComparison.OrdinalIgnoreCase));
             if (status == null)
@@ -489,7 +501,7 @@ namespace mytown.Services.Implementations
             // 6) email the shopper - the response is already saved, so a mail problem must not fail the API
             try
             {
-                var shopper = await _repo.GetShopperContactAsync(enquiry.ShopperRegId);
+                var shopper = await _repo.GetShopperContactAsync(enquiry);
 
                 if (shopper != null && !string.IsNullOrWhiteSpace(shopper.Email))
                 {
