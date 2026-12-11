@@ -435,17 +435,37 @@ namespace mytown.DataAccess.Repositories
             await _context.SaveChangesAsync();
         }
 
-        public async Task<ShopperContactDto?> GetShopperContactAsync(int shopperRegId)
+        //public async Task<ShopperContactDto?> GetShopperContactAsync(int shopperRegId)
+        //{
+        //    return await _context.ShopperRegisters
+        //        .AsNoTracking()
+        //        .Where(s => s.ShopperRegId == shopperRegId)
+        //        .Select(s => new ShopperContactDto
+        //        {
+        //            Name = s.Username,
+        //            Email = s.Email
+        //        })
+        //        .FirstOrDefaultAsync();
+        //}
+
+        public async Task<ShopperContactDto?> GetShopperContactAsync(ServiceEnquiry enquiry)
         {
-            return await _context.ShopperRegisters
-                .AsNoTracking()
-                .Where(s => s.ShopperRegId == shopperRegId)
-                .Select(s => new ShopperContactDto
-                {
-                    Name = s.Username,
-                    Email = s.Email
-                })
-                .FirstOrDefaultAsync();
+            if (enquiry.IsGuestEnquiry && enquiry.GuestRegId != null)
+            {
+                return await _context.GuestRegisters.AsNoTracking()
+                    .Where(g => g.GuestRegId == enquiry.GuestRegId)
+                    .Select(g => new ShopperContactDto
+                    {
+                        Name = g.Username,
+                        Email = g.Email,
+                        //Phone = g.PhoneNumber,
+                        //Address = g.Address
+                    })
+                    .FirstOrDefaultAsync();
+            }
+
+            // TODO: registered shopper -> ShopperRegister table (name, email, phone)
+            return null;
         }
 
     }
