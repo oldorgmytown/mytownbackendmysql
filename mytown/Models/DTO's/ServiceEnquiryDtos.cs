@@ -58,7 +58,8 @@ namespace mytown.DTOs
     public class CreateServiceEnquiryDto
     {
         [Range(1, int.MaxValue)]
-        public int ShopperRegId { get; set; }
+        public int? ShopperRegId { get; set; }   // registered shopper
+        public int? GuestRegId { get; set; }      // or guest only on eof these
 
         [Range(1, int.MaxValue)]
         public int BusRegId { get; set; }

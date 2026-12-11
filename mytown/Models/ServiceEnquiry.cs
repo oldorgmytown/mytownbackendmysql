@@ -10,10 +10,23 @@ namespace mytown.Models
         [Column("enquiry_id")]
         public int EnquiryId { get; set; }
 
-        // ---- Who / which provider ----
-        [Required]
+        // ---- Who sent it: a registered shopper OR a guest (exactly one is set) ----
         [Column("shopper_reg_id")]
-        public int ShopperRegId { get; set; }           // shopper who sends the enquiry
+        public int? ShopperRegId { get; set; }
+
+        [ForeignKey("ShopperRegId")]
+        public ShopperRegister? ShopperRegister { get; set; }
+
+        [Column("guest_reg_id")]
+        public int? GuestRegId { get; set; }
+
+        [ForeignKey("GuestRegId")]
+        public GuestRegister? GuestRegister { get; set; }
+
+        [Column("is_guest_enquiry")]
+        public bool IsGuestEnquiry { get; set; }
+
+        // ---- Which provider ----
 
         [Required]
         [Column("service_profile_id")]
