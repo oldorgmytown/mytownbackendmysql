@@ -35,6 +35,15 @@ public class TransporterPayoutRepository : ITransporterPayoutRepository
            .FirstOrDefaultAsync();
     }
 
+    public async Task<List<int>> GetVerifiedHubStagesAsync(int storeOrderId)
+    {
+        return await _context.HubStoreOrderVerifications
+            .Where(v => v.StoreOrderId == storeOrderId
+                     && (v.HubStatus == "Package Reached Hub" || v.HubStatus == "Handed Over"))
+            .Select(v => v.LegNumber)
+            .ToListAsync();
+    }
+
     public async Task<TransporterPayout?> GetPayoutByStoreOrderIdAsync(int storeOrderId)
     {
         return await _context.TransporterPayouts
@@ -84,8 +93,20 @@ public class TransporterPayoutRepository : ITransporterPayoutRepository
     public async Task<List<int>> GetVerifiedSenderHubStagesAsync(int senderOrderId)
     {
         return await _context.HubSenderOrderVerifications
-            .Where(v => v.SenderOrderId == senderOrderId && v.TransporterVerified)
-            .Select(v => v.LegNumber)
-            .ToListAsync();
+       .Where(v => v.SenderOrderId == senderOrderId
+                && (v.HubStatus == "Package Reached Hub" || v.HubStatus == "Handed Over"))
+       .Select(v => v.LegNumber)
+       .ToListAsync();
     }
+
+    //sender-multi transporter payout
+
+  
+
+    public async Task<TransporterPayout?> GetPayoutBySenderLegIdAsync(int senderOrderLegId)
+    {
+        return await _context.TransporterPayouts
+            .FirstOrDefaultAsync(x => x.SenderOrderLegId == senderOrderLegId);
+    }
+
 }

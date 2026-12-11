@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using mytown.DataAccess.Interfaces;
 using mytown.DTOs;
+using mytown.Migrations;
 using mytown.Models;
 using mytown.Models.DTO_s;
 using mytown.Services.Interfaces;
@@ -179,7 +180,7 @@ namespace mytown.Services.Implementations
                 throw new Exception(
                     "Order not found");
 
-            decimal amount = 50;
+            decimal amount = order.TransporterCharges ??0m;
 
             decimal gstAmount =
                 amount * 0.18m;
@@ -195,7 +196,7 @@ namespace mytown.Services.Implementations
                 {
                     Amount = stripeAmount,
 
-                    Currency = "inr",
+                    Currency = "usd",
 
                     AutomaticPaymentMethods =
                         new PaymentIntentAutomaticPaymentMethodsOptions
@@ -246,10 +247,10 @@ namespace mytown.Services.Implementations
                 throw new Exception(
                     "Order not found");
 
-            decimal amount = 50;
+            decimal amount = order.TransporterCharges ?? 0m;
 
             decimal gstAmount =
-                amount * 0.18m;
+                amount * 0m;
 
             decimal totalAmount =
                 amount + gstAmount;
@@ -610,10 +611,10 @@ GetUnreadNotificationsAsync(int senderId)
 
         // sender payment (Razorpay)
 
-        private (decimal amount, decimal gstAmount, decimal totalAmount) CalculateSenderAmount()
+        private static (decimal amount, decimal gstAmount, decimal totalAmount) CalculateSenderAmount(decimal transportCost)
         {
-            decimal amount = 50;
-            decimal gstAmount = amount * 0m;
+            decimal amount = transportCost;
+            decimal gstAmount = amount * 0m;      // GST rate unchanged (0%)
             return (amount, gstAmount, amount + gstAmount);
         }
 
@@ -626,9 +627,20 @@ GetUnreadNotificationsAsync(int senderId)
             if (order.OrderStatus == "Booked")
                 throw new Exception("Order already paid");
 
-            var (amount, gstAmount, totalAmount) = CalculateSenderAmount();
+            // amount comes from the order's legs (50 per transporter, or the single-transporter price)
+            var transportCost = await _repo.GetSenderOrderTransportCostAsync(senderOrderId);
+
+            // old orders without legs: use the charge saved on the order itself
+            if (transportCost <= 0)
+                transportCost = order.TransporterCharges ?? 50m;     
+
+            if (transportCost <= 0)
+                throw new Exception("Order amount not found");
+
+            var (amount, gstAmount, totalAmount) = CalculateSenderAmount(transportCost);
 
             long amountInPaise = (long)Math.Round(totalAmount * 100, MidpointRounding.AwayFromZero);
+
 
             var client = new RazorpayClient(_razorpayKeyId, _razorpayKeySecret);
 
@@ -720,7 +732,21 @@ GetUnreadNotificationsAsync(int senderId)
                 throw new Exception($"Payment not captured. Status: {status}");
 
             // 4. Verify the amount
-            var (amount, gstAmount, totalAmount) = CalculateSenderAmount();
+
+           // var order = await _repo.GetSenderOrderAsync(dto.SenderOrderId);
+            if (order == null)
+                throw new Exception("Order not found");
+
+            if (order.OrderStatus == "Booked")
+                throw new Exception("Order already paid");
+
+            var charge = order.TransporterCharges ?? 0m;
+            if (charge <= 0)
+                throw new Exception("Order amount not found");
+
+            var (amount, gstAmount, totalAmount) = CalculateSenderAmount(charge);
+
+
             long expectedPaise = (long)Math.Round(totalAmount * 100, MidpointRounding.AwayFromZero);
             if (paidAmount != expectedPaise)
                 throw new Exception("Paid amount does not match order amount.");

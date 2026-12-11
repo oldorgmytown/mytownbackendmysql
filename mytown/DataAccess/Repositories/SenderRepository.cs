@@ -1412,7 +1412,15 @@ GetAddressesBySenderIdAsync(int senderRegId)
                 .OrderBy(l => l.LegNumber)
                 .ToListAsync();
         }
-    }
-
     
+
+    public async Task<decimal> GetSenderOrderTransportCostAsync(int senderOrderId)
+        {
+            return await _context.SenderOrderLegs
+                .Where(l => l.SenderOrderId == senderOrderId)
+                .SumAsync(l => (decimal?)l.LegCost) ?? 0m;
+        }
+
+
     }
+}

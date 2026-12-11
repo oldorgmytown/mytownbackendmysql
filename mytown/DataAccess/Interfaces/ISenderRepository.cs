@@ -90,6 +90,10 @@ GetSenderOrdersAsync(int senderId, string orderStatus);
             DeleteAddressAsync(int id);
 
         // NEW: replay protection for Razorpay payments
+
+        Task<decimal> GetSenderOrderTransportCostAsync(int senderOrderId);
+
+        // class
         Task<SenderOrderPayment> GetSenderPaymentByGatewayPaymentIdAsync(string paymentId);
 
     }
