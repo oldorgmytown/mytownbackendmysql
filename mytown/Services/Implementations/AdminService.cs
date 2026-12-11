@@ -246,7 +246,7 @@ GetSenderRegistersPaginatedAsync(
                     comments);
         }
 
-        // Orders tab — full combined order details by store order code
+
         public async Task<OrderFullDetailsDto?> GetOrderFullDetailsByStoreOrderCodeAsync(string code)
         {
             if (string.IsNullOrWhiteSpace(code))
