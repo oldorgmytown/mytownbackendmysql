@@ -67,96 +67,155 @@ public async Task<IEnumerable<BusinessProfile>> GetAllBusinessProfilesAsync()
         bp.ConnectionCount = connectionStats.GetValueOrDefault(bp.BusRegId);
     }
 
-    return profiles
-        .OrderByDescending(bp => bp.ConnectionCount)
-        .ThenByDescending(bp => bp.AverageRating)
-        .ThenByDescending(bp => bp.ReviewCount)
-        .ThenBy(bp => bp.BusinessName)
-        .ToList();
-}
+        //public async Task<List<busprofilepreview>> GetBusinessProfilesByBusRegIdAsync(int busRegId)
+        //{
+        //    var result = await (
+        //        from bp in _context.BusinessProfiles
+
+        //        join br in _context.BusinessRegisters
+        //            on bp.BusRegId equals br.BusRegId
+
+        //        // Category from BusinessProfile.BusCatId
+        //        join bc in _context.BusinessCategories
+        //            on bp.BusCatId equals bc.BusCatId into bcGroup
+        //        from bc in bcGroup.DefaultIfEmpty()
+
+        //            // ServiceProfile for this business
+        //        join sp in _context.ServiceProfiles
+        //            on bp.BusRegId equals sp.BusRegId into spGroup
+        //        from sp in spGroup.DefaultIfEmpty()
+
+        //            // Service name from ServiceProfile.BusServId
+        //        join bs in _context.BusinessServices
+        //            on sp.BusServId equals bs.BusServId into bsGroup
+        //        from bs in bsGroup.DefaultIfEmpty()
+
+        //        where bp.BusRegId == busRegId
+
+        //        select new busprofilepreview
+        //        {
+        //            businessprofile_id = bp.BusinessProfileId,
+        //            BusRegId = bp.BusRegId,
+
+        //            Businessname = br.BusinessName,
+        //            Businessusername = br.BusinessUsername,
+
+        //            business_location = bp.BusinessLocation,
+        //            BusinessAddress = br.Address1,
+        //            PinCode = br.PostalCode,
+        //            business_tagline = bp.BusinessTagline,
+        //            business_about = bp.BusinessAbout,
+
+        //            banner_path = bp.BannerPath,
+        //            logo_path = bp.LogoPath,
+        //            profile_status = bp.ProfileStatus,
+
+        //            // Category from BusinessProfile
+        //            BusCatId = bp.BusCatId,
+
+        //            // Service from ServiceProfile
+        //            BusServId = sp != null ? sp.BusServId : 0,
+
+        //            Businesscategory_name = bc != null
+        //                ? bc.BusinessCategoryName
+        //                : "",
+
+        //            Businessservice_name = bs != null
+        //                ? bs.BusinessServiceName
+        //                : "",
+
+        //            // Service profile details
+        //            ServiceBanner = sp != null
+        //                ? sp.ServiceBanner
+        //                : "",
+
+        //            ServiceLogo = sp != null
+        //                ? sp.ServiceLogo
+        //                : "",
+
+        //            bus_time = sp != null &&
+        //                       sp.WorkingStartTime.HasValue &&
+        //                       sp.WorkingEndTime.HasValue
+        //                ? sp.WorkingStartTime.Value.ToString() + " - " +
+        //                  sp.WorkingEndTime.Value.ToString()
+        //                : "",
+
+        //            Currency = br.Currency,
+        //            BusEmail = br.BusEmail,
+        //            BusPhone = br.BusMobileNo
+        //        }
+        //    ).ToListAsync();
+
+        //    return result;
+        //}
+
 
         public async Task<List<busprofilepreview>> GetBusinessProfilesByBusRegIdAsync(int busRegId)
         {
             var result = await (
-                from bp in _context.BusinessProfiles
+                from br in _context.BusinessRegisters
+                where br.BusRegId == busRegId
 
-                join br in _context.BusinessRegisters
-                    on bp.BusRegId equals br.BusRegId
+                // Business profile (optional)
+                join bp in _context.BusinessProfiles
+                    on br.BusRegId equals bp.BusRegId into bpGroup
+                from bp in bpGroup.DefaultIfEmpty()
 
-                // Category from BusinessProfile.BusCatId
+                    // Service profile (optional)
+                join sp in _context.ServiceProfiles
+                    on br.BusRegId equals sp.BusRegId into spGroup
+                from sp in spGroup.DefaultIfEmpty()
+
+                    // Category from BusinessProfile.BusCatId (optional)
                 join bc in _context.BusinessCategories
                     on bp.BusCatId equals bc.BusCatId into bcGroup
                 from bc in bcGroup.DefaultIfEmpty()
 
-                    // ServiceProfile for this business
-                join sp in _context.ServiceProfiles
-                    on bp.BusRegId equals sp.BusRegId into spGroup
-                from sp in spGroup.DefaultIfEmpty()
-
-                    // Service name from ServiceProfile.BusServId
+                    // Service name from ServiceProfile.BusServId (optional)
                 join bs in _context.BusinessServices
                     on sp.BusServId equals bs.BusServId into bsGroup
                 from bs in bsGroup.DefaultIfEmpty()
 
-                where bp.BusRegId == busRegId
+                    // at least one of the two profiles must exist
+                where bp != null || sp != null
 
                 select new busprofilepreview
                 {
-                    businessprofile_id = bp.BusinessProfileId,
-                    BusRegId = bp.BusRegId,
+                    businessprofile_id = bp != null ? bp.BusinessProfileId : 0,
+                    BusRegId = br.BusRegId,
 
                     Businessname = br.BusinessName,
                     Businessusername = br.BusinessUsername,
-
-                    business_location = bp.BusinessLocation,
                     BusinessAddress = br.Address1,
                     PinCode = br.PostalCode,
-                    business_tagline = bp.BusinessTagline,
-                    business_about = bp.BusinessAbout,
-
-                    banner_path = bp.BannerPath,
-                    logo_path = bp.LogoPath,
-                    profile_status = bp.ProfileStatus,
-
-                    // Category from BusinessProfile
-                    BusCatId = bp.BusCatId,
-
-                    // Service from ServiceProfile
-                    BusServId = sp != null ? sp.BusServId : 0,
-
-                    Businesscategory_name = bc != null
-                        ? bc.BusinessCategoryName
-                        : "",
-
-                    Businessservice_name = bs != null
-                        ? bs.BusinessServiceName
-                        : "",
-
-                    // Service profile details
-                    ServiceBanner = sp != null
-                        ? sp.ServiceBanner
-                        : "",
-
-                    ServiceLogo = sp != null
-                        ? sp.ServiceLogo
-                        : "",
-
-                    bus_time = sp != null &&
-                               sp.WorkingStartTime.HasValue &&
-                               sp.WorkingEndTime.HasValue
-                        ? sp.WorkingStartTime.Value.ToString() + " - " +
-                          sp.WorkingEndTime.Value.ToString()
-                        : "",
-
                     Currency = br.Currency,
                     BusEmail = br.BusEmail,
-                    BusPhone = br.BusMobileNo
+                    BusPhone = br.BusMobileNo,
+
+                    business_location = bp != null ? bp.BusinessLocation : "",
+                    business_tagline = bp != null ? bp.BusinessTagline : "",
+                    business_about = bp != null ? bp.BusinessAbout : "",
+                    banner_path = bp != null ? bp.BannerPath : "",
+                    logo_path = bp != null ? bp.LogoPath : "",
+                    profile_status = bp != null ? bp.ProfileStatus : null, // use 0 / false / "" to match your type
+
+                    BusCatId = bp != null ? bp.BusCatId : 0,
+                    Businesscategory_name = bc != null ? bc.BusinessCategoryName : "",
+
+                    BusServId = sp != null ? sp.BusServId : 0,
+                    Businessservice_name = bs != null ? bs.BusinessServiceName : "",
+
+                    ServiceBanner = sp != null ? sp.ServiceBanner : "",
+                    ServiceLogo = sp != null ? sp.ServiceLogo : "",
+
+                    bus_time = sp != null && sp.WorkingStartTime.HasValue && sp.WorkingEndTime.HasValue
+                        ? sp.WorkingStartTime.Value.ToString() + " - " + sp.WorkingEndTime.Value.ToString()
+                        : ""
                 }
             ).ToListAsync();
 
             return result;
         }
-
         public IEnumerable<Products> GetProductsByBusRegIdAndSubcatId(int busRegId, int prodSubcatId)
         {
             return _context.products
