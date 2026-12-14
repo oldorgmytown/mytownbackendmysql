@@ -89,6 +89,8 @@ namespace mytown.Models
             public DbSet<TransporterExceptionReport> TransporterExceptionReports { get; set; }
             public DbSet<TransporterDBNotifications> TransporterDBNotifications { get; set; }
 
+            //nOlocalplanyet
+
             // sender
             public DbSet<SenderRegister> SenderRegisters { get; set; }
             public DbSet<PendingSenderVerification> PendingSenderVerifications { get; set; }
