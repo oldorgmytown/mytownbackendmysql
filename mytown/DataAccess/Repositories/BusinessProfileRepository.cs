@@ -23,49 +23,13 @@ namespace mytown.DataAccess.Repositories
 
 public async Task<IEnumerable<BusinessProfile>> GetAllBusinessProfilesAsync()
 {
-    var profiles = await _context.BusinessProfiles
-        .Where(bp => bp.ProfileStatus != null &&
-                     bp.ProfileStatus.ToLower() == "approved")
-        .Include(bp => bp.BusinessRegister)
-        .ToListAsync();
-
-    var busRegIds = profiles
-        .Select(p => p.BusRegId)
-        .Distinct()
-        .ToList();
-
-    // Reviews: approved experiences that have a rating
-    var reviewStats = await _context.ShopperExperiences
-        .Where(e =>
-            busRegIds.Contains(e.BusRegId) &&
-            e.Status == "Approved" &&
-            e.Rating != null)
-        .GroupBy(e => e.BusRegId)
-        .Select(g => new
-        {
-            BusRegId = g.Key,
-            ReviewCount = g.Count(),
-            AverageRating = g.Average(x => x.Rating)
-        })
-        .ToDictionaryAsync(x => x.BusRegId);
-
-    // Connections: active only
-    var connectionStats = await _context.BusinessConnections
-        .Where(c => busRegIds.Contains(c.BusRegId) && c.Status)
-        .GroupBy(c => c.BusRegId)
-        .Select(g => new { BusRegId = g.Key, Count = g.Count() })
-        .ToDictionaryAsync(x => x.BusRegId, x => x.Count);
-
-    foreach (var bp in profiles)
-    {
-        if (reviewStats.TryGetValue(bp.BusRegId, out var r))
-        {
-            bp.ReviewCount = r.ReviewCount;
-            bp.AverageRating = Math.Round(r.AverageRating ?? 0, 1);
+    
+            return await _context.BusinessProfiles
+                .Where(bp => bp.ProfileStatus == "approved")
+                .Include(bp => bp.BusinessRegister)
+                .ToListAsync();
         }
-
-        bp.ConnectionCount = connectionStats.GetValueOrDefault(bp.BusRegId);
-    }
+    
 
         //public async Task<List<busprofilepreview>> GetBusinessProfilesByBusRegIdAsync(int busRegId)
         //{
