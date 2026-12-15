@@ -3731,6 +3731,14 @@ namespace mytown.Migrations
                         .HasColumnType("datetime(6)")
                         .HasColumnName("created_date");
 
+                    b.Property<int?>("GuestRegId")
+                        .HasColumnType("int")
+                        .HasColumnName("guest_reg_id");
+
+                    b.Property<bool>("IsGuestEnquiry")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("is_guest_enquiry");
+
                     b.Property<string>("Message")
                         .IsRequired()
                         .HasColumnType("longtext")
@@ -3780,7 +3788,7 @@ namespace mytown.Migrations
                         .HasColumnType("int")
                         .HasColumnName("shopper_address_id");
 
-                    b.Property<int>("ShopperRegId")
+                    b.Property<int?>("ShopperRegId")
                         .HasColumnType("int")
                         .HasColumnName("shopper_reg_id");
 
@@ -3795,6 +3803,10 @@ namespace mytown.Migrations
                         .HasColumnName("updated_date");
 
                     b.HasKey("EnquiryId");
+
+                    b.HasIndex("GuestRegId");
+
+                    b.HasIndex("ShopperRegId");
 
                     b.ToTable("service_enquiries");
                 });
@@ -4883,6 +4895,137 @@ namespace mytown.Migrations
                     b.ToTable("transporter_kyc");
                 });
 
+            modelBuilder.Entity("mytown.Models.TransporterLocalPlan", b =>
+                {
+                    b.Property<int>("LocalPlanId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasColumnName("local_plan_id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("LocalPlanId"));
+
+                    b.Property<decimal?>("BaseLatitude")
+                        .HasColumnType("decimal(9,6)")
+                        .HasColumnName("base_latitude");
+
+                    b.Property<decimal?>("BaseLongitude")
+                        .HasColumnType("decimal(9,6)")
+                        .HasColumnName("base_longitude");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("DeliveryRadiusKm")
+                        .HasColumnType("int")
+                        .HasColumnName("delivery_radius_km");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("is_active");
+
+                    b.Property<decimal>("MaxWeightKg")
+                        .HasColumnType("decimal(10,2)")
+                        .HasColumnName("max_weight_kg");
+
+                    b.Property<int>("NumberOfPackages")
+                        .HasColumnType("int")
+                        .HasColumnName("number_of_packages");
+
+                    b.Property<string>("PackageSize")
+                        .HasColumnType("varchar(50)")
+                        .HasColumnName("package_size");
+
+                    b.Property<string>("PlanStatus")
+                        .IsRequired()
+                        .HasColumnType("varchar(50)")
+                        .HasColumnName("plan_status");
+
+                    b.Property<int>("TransporterRegId")
+                        .HasColumnType("int")
+                        .HasColumnName("transporter_reg_id");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("VehicleName")
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("vehicle_name");
+
+                    b.Property<string>("VehicleRegistration")
+                        .HasColumnType("varchar(50)")
+                        .HasColumnName("vehicle_registration");
+
+                    b.Property<string>("VehicleType")
+                        .IsRequired()
+                        .HasColumnType("varchar(50)")
+                        .HasColumnName("vehicle_type");
+
+                    b.HasKey("LocalPlanId");
+
+                    b.HasIndex("TransporterRegId");
+
+                    b.ToTable("transporter_local_plans");
+                });
+
+            modelBuilder.Entity("mytown.Models.TransporterLocalPlanPincode", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasColumnName("id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("LocalPlanId")
+                        .HasColumnType("int")
+                        .HasColumnName("local_plan_id");
+
+                    b.Property<string>("Pincode")
+                        .IsRequired()
+                        .HasColumnType("varchar(6)")
+                        .HasColumnName("pincode");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LocalPlanId");
+
+                    b.ToTable("transporter_local_plan_pincodes");
+                });
+
+            modelBuilder.Entity("mytown.Models.TransporterLocalPlanSlot", b =>
+                {
+                    b.Property<int>("SlotId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasColumnName("slot_id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("SlotId"));
+
+                    b.Property<TimeSpan>("EndTime")
+                        .HasColumnType("time(6)")
+                        .HasColumnName("end_time");
+
+                    b.Property<int>("LocalPlanId")
+                        .HasColumnType("int")
+                        .HasColumnName("local_plan_id");
+
+                    b.Property<DateTime>("SlotDate")
+                        .HasColumnType("date")
+                        .HasColumnName("slot_date");
+
+                    b.Property<TimeSpan>("StartTime")
+                        .HasColumnType("time(6)")
+                        .HasColumnName("start_time");
+
+                    b.HasKey("SlotId");
+
+                    b.HasIndex("LocalPlanId");
+
+                    b.ToTable("transporter_local_plan_slots");
+                });
+
             modelBuilder.Entity("mytown.Models.TransporterPayout", b =>
                 {
                     b.Property<int>("PayoutId")
@@ -5882,6 +6025,21 @@ namespace mytown.Migrations
                     b.Navigation("Sender");
                 });
 
+            modelBuilder.Entity("mytown.Models.ServiceEnquiry", b =>
+                {
+                    b.HasOne("mytown.Models.GuestRegister", "GuestRegister")
+                        .WithMany()
+                        .HasForeignKey("GuestRegId");
+
+                    b.HasOne("mytown.Models.ShopperRegister", "ShopperRegister")
+                        .WithMany()
+                        .HasForeignKey("ShopperRegId");
+
+                    b.Navigation("GuestRegister");
+
+                    b.Navigation("ShopperRegister");
+                });
+
             modelBuilder.Entity("mytown.Models.ShippingDetails", b =>
                 {
                     b.HasOne("mytown.Models.CourierBranch", "CourierBranch")
@@ -6123,6 +6281,39 @@ namespace mytown.Migrations
                     b.Navigation("TransporterRegister");
                 });
 
+            modelBuilder.Entity("mytown.Models.TransporterLocalPlan", b =>
+                {
+                    b.HasOne("mytown.Models.TransporterRegister", "TransporterRegister")
+                        .WithMany()
+                        .HasForeignKey("TransporterRegId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("TransporterRegister");
+                });
+
+            modelBuilder.Entity("mytown.Models.TransporterLocalPlanPincode", b =>
+                {
+                    b.HasOne("mytown.Models.TransporterLocalPlan", "LocalPlan")
+                        .WithMany("Pincodes")
+                        .HasForeignKey("LocalPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("LocalPlan");
+                });
+
+            modelBuilder.Entity("mytown.Models.TransporterLocalPlanSlot", b =>
+                {
+                    b.HasOne("mytown.Models.TransporterLocalPlan", "LocalPlan")
+                        .WithMany("Slots")
+                        .HasForeignKey("LocalPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("LocalPlan");
+                });
+
             modelBuilder.Entity("mytown.Models.TransporterTravelPlan", b =>
                 {
                     b.HasOne("mytown.Models.TransporterRegister", "TransporterRegister")
@@ -6265,6 +6456,13 @@ namespace mytown.Migrations
             modelBuilder.Entity("mytown.Models.TransporterDeliveryRequest", b =>
                 {
                     b.Navigation("ExceptionReports");
+                });
+
+            modelBuilder.Entity("mytown.Models.TransporterLocalPlan", b =>
+                {
+                    b.Navigation("Pincodes");
+
+                    b.Navigation("Slots");
                 });
 
             modelBuilder.Entity("mytown.Models.TransporterTravelPlan", b =>

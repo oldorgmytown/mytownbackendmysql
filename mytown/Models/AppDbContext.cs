@@ -91,6 +91,7 @@ namespace mytown.Models
 
             public DbSet<TransporterLocalPlan> TransporterLocalPlans { get; set; }
             public DbSet<TransporterLocalPlanPincode> TransporterLocalPlanPincodes { get; set; }
+            public DbSet<TransporterLocalPlanSlot> TransporterLocalPlanSlots { get; set; }
 
             // sender
             public DbSet<SenderRegister> SenderRegisters { get; set; }

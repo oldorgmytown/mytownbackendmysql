@@ -3,25 +3,36 @@
 namespace mytown.DTOs
 {
     // =============================================================
-    // POST body sent by "Preview & Submit"
+    // One date + time range (one row under "Schedule & Timings")
+    // =============================================================
+    public class TimeSlotDto
+    {
+        // "2026-12-19"  (value of <input type="date">)
+        [Required]
+        public DateTime SlotDate { get; set; }
+
+        // Dropdown value + AM/PM joined: "09:00 AM", "06:00 PM"  (24h "18:00" also accepted)
+        [Required]
+        public string StartTime { get; set; } = string.Empty;
+
+        [Required]
+        public string EndTime { get; set; } = string.Empty;
+    }
+
+    // =============================================================
+    // "Submit Delivery Plan" -> create-plan
     // =============================================================
     public class LocalPlanCreateDto
     {
         [Required]
         public int TransporterRegId { get; set; }
 
-        // "2026-12-14"
+        // All dates + times the user selected / added / edited in the preview
         [Required]
-        public DateTime PlanDate { get; set; }
+        [MinLength(1, ErrorMessage = "Select at least one date and time.")]
+        public List<TimeSlotDto> Slots { get; set; } = new();
 
-        // Send dropdown value + AM/PM joined: "09:00 AM", "06:00 PM"  (24h "18:00" also accepted)
-        [Required]
-        public string AvailableFrom { get; set; } = string.Empty;
-
-        [Required]
-        public string AvailableUntil { get; set; } = string.Empty;
-
-        // ["440001", "440010"]
+        // ["533003", "533001"]
         [Required]
         [MinLength(1, ErrorMessage = "Add at least one valid serviceable pincode.")]
         public List<string> Pincodes { get; set; } = new();
@@ -53,32 +64,68 @@ namespace mytown.DTOs
     }
 
     // =============================================================
-    // Returned after save / on GET
+    // Responses
     // =============================================================
+
+
+    public class LocalPlanUpdateDto
+    {
+        [Required]
+        public int TransporterRegId { get; set; }
+
+        [Required]
+        [MinLength(1, ErrorMessage = "Keep at least one date and time.")]
+        public List<TimeSlotDto> Slots { get; set; } = new();   // full list after edit
+
+        [Required]
+        public string VehicleType { get; set; } = "Car";
+
+        [StringLength(50)]
+        public string? VehicleRegistration { get; set; }
+
+        [StringLength(100)]
+        public string? VehicleName { get; set; }
+    }
+    public class TimeSlotResponseDto
+    {
+        public int SlotId { get; set; }
+        public string SlotDate { get; set; } = "";     // "2026-12-19"
+        public string DisplayDate { get; set; } = "";  // "19 Dec 2026"
+        public string StartTime { get; set; } = "";    // "09:00 AM"
+        public string EndTime { get; set; } = "";      // "06:00 PM"
+        public string Display { get; set; } = "";      // "19 Dec 2026 09:00 AM – 06:00 PM"
+    }
+
     public class LocalPlanResponseDto
     {
         public int LocalPlanId { get; set; }
         public int TransporterRegId { get; set; }
-        public string PlanDate { get; set; } = "";        // "2026-12-14"
-        public string AvailableFrom { get; set; } = "";   // "09:00 AM"
-        public string AvailableUntil { get; set; } = "";  // "06:00 PM"
+
         public List<string> Pincodes { get; set; } = new();
         public int DeliveryRadiusKm { get; set; }
         public decimal? BaseLatitude { get; set; }
         public decimal? BaseLongitude { get; set; }
+
         public string VehicleType { get; set; } = "";
         public string? VehicleRegistration { get; set; }
         public string? VehicleName { get; set; }
+
         public decimal MaxWeightKg { get; set; }
         public string? PackageSize { get; set; }
         public int NumberOfPackages { get; set; }
+
+        public List<TimeSlotResponseDto> Slots { get; set; } = new();
+
+        public string CapacitySummary { get; set; } = "";  // "50 KG (60 × 40 × 30 cm, 1 package)"
+        public string VehicleSummary { get; set; } = "";   // "Car • AP 05 3443 • Activa"
+
         public string PlanStatus { get; set; } = "";
         public bool IsActive { get; set; }
         public DateTime CreatedAt { get; set; }
     }
 
     // =============================================================
-    // GET form-data: options + prefilled values for the page
+    // GET get-details: options + prefilled values for the page
     // =============================================================
     public class LocalPlanFormDataDto
     {
@@ -86,19 +133,17 @@ namespace mytown.DTOs
         public string TransporterName { get; set; } = "";
         public string Today { get; set; } = "";            // first selectable calendar date (IST)
 
-        // Options for the controls
         public List<string> VehicleTypes { get; set; } = new();
         public List<int> RadiusOptions { get; set; } = new();
         public int MinRadiusKm { get; set; }
         public int MaxRadiusKm { get; set; }
         public decimal MaxWeightLimitKg { get; set; }
-        public List<string> TimeSlots { get; set; } = new(); // "01:00" ... "12:30"
+        public List<string> TimeSlots { get; set; } = new(); // "12:00" ... "11:30"
 
-        // Prefill values
         public string DefaultAvailableFrom { get; set; } = "09:00 AM";
         public string DefaultAvailableUntil { get; set; } = "06:00 PM";
         public int DefaultRadiusKm { get; set; } = 15;
-        public List<string> DefaultPincodes { get; set; } = new();   // transporter's registered postal code
+        public List<string> DefaultPincodes { get; set; } = new();
         public string? LastVehicleType { get; set; }
         public string? LastVehicleRegistration { get; set; }
         public string? LastVehicleName { get; set; }
@@ -107,10 +152,12 @@ namespace mytown.DTOs
     public class ServiceResult<T>
     {
         public bool Success { get; set; }
+        public bool IsNotFound { get; set; }
         public string? Error { get; set; }
         public T? Data { get; set; }
 
         public static ServiceResult<T> Ok(T data) => new() { Success = true, Data = data };
         public static ServiceResult<T> Fail(string error) => new() { Success = false, Error = error };
+        public static ServiceResult<T> NotFound(string error) => new() { Success = false, IsNotFound = true, Error = error };
     }
 }
