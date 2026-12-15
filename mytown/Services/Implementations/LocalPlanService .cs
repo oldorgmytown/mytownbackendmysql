@@ -18,7 +18,15 @@ namespace mytown.Services
         private const decimal MaxWeightLimitKg = 200m;
 
         private static readonly Regex PincodeRegex = new(@"^[1-9][0-9]{5}$", RegexOptions.Compiled);
-        private static readonly string[] TimeFormats = { "hh:mm tt", "h:mm tt", "hh:mmtt", "HH:mm", "H:mm" };
+        //  private static readonly string[] TimeFormats = { "hh:mm tt", "h:mm tt", "hh:mmtt", "HH:mm", "H:mm" };
+
+        private static readonly string[] TimeFormats =
+{
+    "hh:mm tt", "h:mm tt", "hh:mmtt",          // 09:00 AM
+    "hh:mm:ss tt", "h:mm:ss tt",              // 09:00:00 AM
+    "HH:mm", "H:mm",                          // 18:00
+    "HH:mm:ss", "H:mm:ss"                     // 18:00:00  ← what your frontend sends
+};
 
         private readonly ILocalPlanRepository _repo;
 
