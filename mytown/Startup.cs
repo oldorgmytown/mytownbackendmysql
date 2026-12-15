@@ -105,6 +105,8 @@ public class Startup
 
         services.AddScoped<IShopperConnectionRepository, ShopperConnectionRepository>();
         services.AddScoped<IShopperConnectionService, ShopperConnectionService>();
+        services.AddScoped<ILocalPlanRepository, LocalPlanRepository>();
+        services.AddScoped<ILocalPlanService, LocalPlanService>();
 
 
 
