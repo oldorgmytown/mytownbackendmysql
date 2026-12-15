@@ -1,8 +1,6 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using mytown.DTOs;
-using mytown.Services;
 using mytown.Services.Interfaces;
-using MyTown.Models;
 
 namespace mytown.Controllers
 {
@@ -17,10 +15,10 @@ namespace mytown.Controllers
             _service = service;
         }
 
-        // GET api/transporter/local-plan/form-data/5
-        // Options (vehicle types, radius chips, time slots, limits) + prefilled values
-        [HttpGet("form-data/{transporterRegId:int}")]
-        public async Task<IActionResult> GetFormData(int transporterRegId)
+        // Page load: options + prefilled values
+        // GET api/transporter/local-plan/get-details?transporterRegId=5
+        [HttpGet("get-details")]
+        public async Task<IActionResult> GetFormData([FromQuery] int transporterRegId)
         {
             var result = await _service.GetFormDataAsync(transporterRegId);
             if (!result.Success)
@@ -29,8 +27,9 @@ namespace mytown.Controllers
             return Ok(result.Data);
         }
 
-        // POST api/transporter/local-plan
-        [HttpPost]
+        // "Submit Delivery Plan": saves plan + pincodes + all date/time slots
+        // POST api/transporter/local-plan/create-plan
+        [HttpPost("create-plan")]
         public async Task<IActionResult> Create([FromBody] LocalPlanCreateDto dto)
         {
             if (!ModelState.IsValid)
@@ -44,15 +43,16 @@ namespace mytown.Controllers
 
             var result = await _service.CreateAsync(dto);
             if (!result.Success)
-                return BadRequest(new { message = result.Error });
+                return result.IsNotFound
+                    ? NotFound(new { message = result.Error })
+                    : BadRequest(new { message = result.Error });
 
-            return CreatedAtAction(nameof(GetById), new { localPlanId = result.Data!.LocalPlanId },
-                new { message = "Local plan created successfully.", data = result.Data });
+            return Ok(new { message = "Delivery plan submitted successfully.", data = result.Data });
         }
 
-        // GET api/transporter/local-plan/12
-        [HttpGet("{localPlanId:int}")]
-        public async Task<IActionResult> GetById(int localPlanId)
+        // GET api/transporter/local-plan/get-byplanid?localPlanId=12
+        [HttpGet("get-byplanid")]
+        public async Task<IActionResult> GetById([FromQuery] int localPlanId)
         {
             var plan = await _service.GetByIdAsync(localPlanId);
             if (plan == null)
@@ -61,12 +61,34 @@ namespace mytown.Controllers
             return Ok(plan);
         }
 
-        // GET api/transporter/local-plan/by-transporter/5   (for "All Plans")
-        [HttpGet("by-transporter/{transporterRegId:int}")]
-        public async Task<IActionResult> GetByTransporter(int transporterRegId)
+        // "All Plans"
+        // GET api/transporter/local-plan/by-transporter?transporterRegId=5
+        [HttpGet("by-transporter")]
+        public async Task<IActionResult> GetByTransporter([FromQuery] int transporterRegId)
         {
             var plans = await _service.GetByTransporterAsync(transporterRegId);
             return Ok(plans);   // empty list, not 404, when there are none
+        }
+
+        [HttpPut("update-plan")]
+        public async Task<IActionResult> Update([FromQuery] int localPlanId, [FromBody] LocalPlanUpdateDto dto)
+        {
+            if (!ModelState.IsValid)
+            {
+                var firstError = ModelState.Values
+                    .SelectMany(v => v.Errors)
+                    .Select(e => e.ErrorMessage)
+                    .FirstOrDefault(m => !string.IsNullOrWhiteSpace(m)) ?? "Invalid data.";
+                return BadRequest(new { message = firstError });
+            }
+
+            var result = await _service.UpdateAsync(localPlanId, dto);
+            if (!result.Success)
+                return result.IsNotFound
+                    ? NotFound(new { message = result.Error })
+                    : BadRequest(new { message = result.Error });
+
+            return Ok(new { message = "Delivery plan updated successfully.", data = result.Data });
         }
     }
 }
