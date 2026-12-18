@@ -4,6 +4,7 @@ using mytown.Controllers.Helpers;
 using mytown.Models;
 using mytown.Models.DTO_s;
 using mytown.Models.mytown.DataAccess;
+using mytown.Services;
 using mytown.Services.Implementations;
 using mytown.Services.Interfaces;
 using System.Globalization;
@@ -23,16 +24,18 @@ namespace mytown.Controllers
         private readonly ITransporterDashboardService _service;
         private readonly IStorePayoutService _storePayoutService;
         private readonly ITransporterPayoutService _transporterPayoutService;
+        private readonly ILocalPlanService _localPlanService;
 
         public HubController(IHubService hubService,
-                             ILogger<HubController> logger, IEmailService emailService, ITransporterDashboardService service, IStorePayoutService storePayoutService, ITransporterPayoutService transporterPayoutService)
+                             ILogger<HubController> logger, IEmailService emailService, ITransporterDashboardService service, IStorePayoutService storePayoutService, ITransporterPayoutService transporterPayoutService, ILocalPlanService localPlanService)
         {
             _hubService = hubService ?? throw new ArgumentNullException(nameof(hubService));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _emailService = emailService ?? throw new ArgumentNullException(nameof(emailService));
             _service = service ?? throw new ArgumentNullException(nameof(service));
             _storePayoutService = storePayoutService ?? throw new ArgumentNullException(nameof(storePayoutService));
-            _transporterPayoutService = transporterPayoutService;
+            _transporterPayoutService = transporterPayoutService ?? throw new ArgumentNullException(nameof(transporterPayoutService));
+            _localPlanService = localPlanService ?? throw new ArgumentNullException(nameof(localPlanService));
         }
 
         // GET: api/hub/locations
@@ -132,6 +135,30 @@ int storeOrderId, [FromBody] SaveHubVerificationDto dto)
                     : BadRequest(new { message = result.Error });
 
             bool isOriginHub = result.Data!.LegNumber == 0;
+
+            // 2. Last hub, package just verified: try to match a local transporter now.
+            //    A failure here must never undo the saved verification.
+            object? localDelivery = null;
+            if (!isOriginHub && result.Data.HubStatus == "Package Reached Hub")
+            {
+                try
+                {
+                    var match = await _localPlanService.AutoMatchAfterVerificationAsync(
+                        storeOrderId, dto.HubId, result.Data.LegNumber);
+
+                    if (match != null)
+                        localDelivery = new
+                        {
+                            assigned = match.Success,
+                            message = match.Success ? "Local transporter assigned." : match.Error,
+                            data = match.Data
+                        };
+                }
+                catch (Exception ex)
+                {
+                    localDelivery = new { assigned = false, message = ex.Message, data = (object?)null };
+                }
+            }
 
             // 2. Decide whether a payout is due
             if (isOriginHub)
@@ -356,6 +383,8 @@ int storeOrderId, [FromBody] SaveHubVerificationDto dto)
             try
             {
                 var pickup = await _service.GetPickupTransporterAsync(storeOrderId, dto.Pin);
+                if (pickup != null && pickup.IsLocalLeg)
+                    return Ok(new { message = "The local transporter is notified automatically when the match is made." });
                 if (pickup != null)
                 {
                     transporterRegId = pickup.TransporterRegId;

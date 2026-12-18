@@ -313,5 +313,23 @@ GetSenderRegistersPaginatedAsync(
         {
             return await _adminRepo.GetAllServiceEnquiriesAsync();
         }
+
+       
+        public async Task<TransporterLocalPlanPageDto> GetLocalPlansAsync(int? transporterRegId, string? planStatus, int page, int pageSize)
+        {
+            page = page < 1 ? 1 : page;
+            pageSize = pageSize < 1 ? 50 : Math.Min(pageSize, 200);
+
+            var (items, total) = await _adminRepo.GetLocalPlansAsync(
+                transporterRegId, planStatus, page, pageSize, new[] { "Pending", "Assigned" });
+
+            return new TransporterLocalPlanPageDto
+            {
+                Page = page,
+                PageSize = pageSize,
+                TotalCount = total,
+                Items = items
+            };
+        }
     }
 }

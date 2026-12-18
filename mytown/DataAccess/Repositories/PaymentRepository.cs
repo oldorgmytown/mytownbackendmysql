@@ -264,5 +264,35 @@ namespace mytown.DataAccess.Repositories
                 .ToListAsync();
         }
 
+        public async Task<string?> GetHubAddressTextAsync(string pin)
+        {
+            var h = await _context.HubDetails
+                .AsNoTracking()
+                .Where(x => x.Pin == pin)
+                .Select(x => new { x.HubName, x.AddressLine, x.Town, x.City, x.Pin })
+                .FirstOrDefaultAsync();
+
+            if (h == null) return null;
+
+            return string.Join(", ",
+                new[] { h.HubName, h.AddressLine, h.Town, h.City, h.Pin }
+                    .Where(s => !string.IsNullOrWhiteSpace(s)));
+        }
+
+        public async Task MarkLocalRequestAssignedAsync(int? requestId)
+        {
+            if (requestId == null) return;
+
+            var r = await _context.TransporterLocalPlanRequests
+                .FirstOrDefaultAsync(x => x.RequestId == requestId && x.Status == "Pending");
+
+            if (r != null)
+            {
+                r.Status = "Assigned";
+                r.UpdatedAt = DateTime.UtcNow;
+                await _context.SaveChangesAsync();
+            }
+        }
+
     }
 }

@@ -2049,6 +2049,23 @@ namespace mytown.Migrations
                         .HasColumnType("varchar(50)")
                         .HasColumnName("leg_status");
 
+                    b.Property<string>("LegType")
+                        .IsRequired()
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("leg_type");
+
+                    b.Property<int?>("LocalPlanId")
+                        .HasColumnType("int")
+                        .HasColumnName("local_plan_id");
+
+                    b.Property<int?>("LocalRequestId")
+                        .HasColumnType("int")
+                        .HasColumnName("local_request_id");
+
+                    b.Property<int?>("LocalSlotId")
+                        .HasColumnType("int")
+                        .HasColumnName("local_slot_id");
+
                     b.Property<int>("OrderId")
                         .HasColumnType("int")
                         .HasColumnName("order_id");
@@ -2078,7 +2095,8 @@ namespace mytown.Migrations
                         .HasColumnType("varchar(20)")
                         .HasColumnName("to_pin");
 
-                    b.Property<int>("TransporterPlanId")
+                    b.Property<int?>("TransporterPlanId")
+                        .IsRequired()
                         .HasColumnType("int")
                         .HasColumnName("transporter_plan_id");
 
@@ -4998,6 +5016,76 @@ namespace mytown.Migrations
                     b.ToTable("transporter_local_plan_pincodes");
                 });
 
+            modelBuilder.Entity("mytown.Models.TransporterLocalPlanRequest", b =>
+                {
+                    b.Property<int>("RequestId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasColumnName("request_id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("RequestId"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("DeliveryPincode")
+                        .IsRequired()
+                        .HasColumnType("varchar(6)")
+                        .HasColumnName("delivery_pincode");
+
+                    b.Property<int?>("HubId")
+                        .HasColumnType("int")
+                        .HasColumnName("hub_id");
+
+                    b.Property<int>("LocalPlanId")
+                        .HasColumnType("int")
+                        .HasColumnName("local_plan_id");
+
+                    b.Property<string>("PackageSize")
+                        .HasColumnType("varchar(50)")
+                        .HasColumnName("package_size");
+
+                    b.Property<decimal>("PackageWeightKg")
+                        .HasColumnType("decimal(10,2)")
+                        .HasColumnName("package_weight_kg");
+
+                    b.Property<int?>("SenderOrderId")
+                        .HasColumnType("int")
+                        .HasColumnName("sender_order_id");
+
+                    b.Property<int>("SlotId")
+                        .HasColumnType("int")
+                        .HasColumnName("slot_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("varchar(30)")
+                        .HasColumnName("status");
+
+                    b.Property<int?>("StoreOrderId")
+                        .HasColumnType("int")
+                        .HasColumnName("store_order_id");
+
+                    b.Property<int>("TransporterRegId")
+                        .HasColumnType("int")
+                        .HasColumnName("transporter_reg_id");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("RequestId");
+
+                    b.HasIndex("LocalPlanId");
+
+                    b.HasIndex("SlotId");
+
+                    b.HasIndex("TransporterRegId");
+
+                    b.ToTable("transporter_local_plan_requests");
+                });
+
             modelBuilder.Entity("mytown.Models.TransporterLocalPlanSlot", b =>
                 {
                     b.Property<int>("SlotId")
@@ -6305,6 +6393,33 @@ namespace mytown.Migrations
                         .IsRequired();
 
                     b.Navigation("LocalPlan");
+                });
+
+            modelBuilder.Entity("mytown.Models.TransporterLocalPlanRequest", b =>
+                {
+                    b.HasOne("mytown.Models.TransporterLocalPlan", "LocalPlan")
+                        .WithMany()
+                        .HasForeignKey("LocalPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("mytown.Models.TransporterLocalPlanSlot", "Slot")
+                        .WithMany()
+                        .HasForeignKey("SlotId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("mytown.Models.TransporterRegister", "TransporterRegister")
+                        .WithMany()
+                        .HasForeignKey("TransporterRegId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("LocalPlan");
+
+                    b.Navigation("Slot");
+
+                    b.Navigation("TransporterRegister");
                 });
 
             modelBuilder.Entity("mytown.Models.TransporterLocalPlanSlot", b =>

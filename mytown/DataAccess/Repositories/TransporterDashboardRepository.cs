@@ -629,6 +629,216 @@ public async Task<TravelPlanDto> SaveTravelPlanAsync(TravelPlanDto dto)
         // Single transporter orders (and old orders with no leg row) behave exactly as before.
         // Changes are marked  ✅ NEW.
         // -------------------------------------------------------------------------
+        //   public async Task<bool> UpdateDeliveryStatusAsync(UpdateDeliveryStatusDto dto)
+        //   {
+        //       var allowedStatuses = new List<string> { "ReachedPickup", "PickedUp", "InTransit", "Delivered" };
+
+        //       if (!allowedStatuses.Contains(dto.NewStatus))
+        //           return false;
+
+        //       var delivery = await _context.TransporterDeliveryRequests
+        //           .FirstOrDefaultAsync(d =>
+        //               d.DeliveryReqId == dto.DeliveryReqId &&
+        //               d.TransporterRegId == dto.TransporterRegId);
+
+        //       if (delivery == null) return false;
+
+        //       // Enforce forward-only transitions
+        //       var validTransitions = new Dictionary<string, string>
+        //{
+        //    { "Assigned",      "ReachedPickup" },
+        //    { "ReachedPickup", "PickedUp"       },
+        //    { "PickedUp",      "InTransit"      },
+        //    { "InTransit",     "Delivered"      }
+        //};
+
+        //       if (!validTransitions.TryGetValue(delivery.DeliveryStatus, out var expected)
+        //           || expected != dto.NewStatus)
+        //           return false;
+
+        //       // ✅ NEW (S1) ------------------------------------------------------------
+        //       // Find this transporter's leg. A transporter is used once per chain, so
+        //       // StoreOrderId + TransporterRegId is enough. null = old single transporter order.
+        //       OrderTransportLeg? leg = null;
+        //       if (delivery.StoreOrderId.HasValue)
+        //       {
+        //           leg = await _context.OrderTransportLegs.FirstOrDefaultAsync(l =>
+        //               l.StoreOrderId == delivery.StoreOrderId.Value &&
+        //               l.TransporterRegId == delivery.TransporterRegId);
+        //       }
+
+        //       bool isMiddleLeg = leg != null && !leg.IsFinalLeg;     // delivers to a hub, not to the shopper
+
+        //       // true when the shipment has more than one transporter (leg 1 of a chain is never final)
+        //       bool isMultiLeg = leg != null && (!leg.IsFinalLeg || leg.LegNumber > 1);
+
+        //       // 2nd and 3rd transporter can start only after the previous one delivered to the hub and the hub verified it
+        //       if (leg != null && leg.LegNumber > 1 &&
+        //           (dto.NewStatus == "ReachedPickup" || dto.NewStatus == "PickedUp"))
+        //       {
+        //           var previousLeg = await _context.OrderTransportLegs.FirstOrDefaultAsync(l =>
+        //               l.ShippingDetailId == leg.ShippingDetailId &&
+        //               l.LegNumber == leg.LegNumber - 1);
+
+        //           // previous transporter must have delivered AND the hub must have verified the package
+        //           if (previousLeg == null || previousLeg.LegStatus != "Delivered" ||
+        //               (previousLeg.HubStatus != "Reached hub" && previousLeg.HubStatus != "Handed over"))
+        //               throw new InvalidOperationException(
+        //                   "The hub has not verified the previous transporter's delivery yet.");
+        //       }
+        //       // ✅ END NEW -------------------------------------------------------------
+
+        //       delivery.DeliveryStatus = dto.NewStatus;
+
+        //       // Stamp the matching timestamp column
+        //       switch (dto.NewStatus)
+        //       {
+        //           case "ReachedPickup": delivery.ReachedPickupAt = DateTime.UtcNow; break;
+        //           case "PickedUp": delivery.PickedUpAt = DateTime.UtcNow; break;
+        //           case "InTransit": delivery.InTransitAt = DateTime.UtcNow; break;
+        //           case "Delivered": delivery.DeliveredAt = DateTime.UtcNow; break;
+        //       }
+
+        //       // ✅ NEW (S2) ------------------------------------------------------------
+        //       // Keep the leg row in step with the delivery request
+        //       if (leg != null)
+        //       {
+        //           leg.LegStatus = dto.NewStatus;
+
+        //           if (dto.NewStatus == "Delivered")
+        //           {
+        //               leg.DeliveredAt = DateTime.UtcNow;
+        //               // For a middle leg the HUB sets leg.HubStatus = "Reached hub" when it verifies the
+        //               // package. That verification (not this update) is what makes the leg payable.
+        //           }
+        //       }
+        //       // ✅ END NEW -------------------------------------------------------------
+
+        //       // ── SYNC ShippingDetails so shopper sees updated status ──
+        //       if (delivery.StoreOrderId.HasValue)
+        //       {
+        //           var shipping = await _context.ShippingDetails
+        //               .FirstOrDefaultAsync(s => s.StoreOrderId == delivery.StoreOrderId.Value);
+
+        //           if (shipping != null)
+        //           {
+
+        //               var current = shipping.ShippingStatus;
+
+        //               // ✅ changed: the hub checks read ShippingStatus, which only the origin hub flow sets.
+        //               // So they apply to single transporter orders and to the FIRST leg only.
+        //               // Later legs are checked against the previous leg above.
+        //               bool checkAgainstShipping = leg == null || leg.LegNumber == 1;
+
+        //               if (checkAgainstShipping &&
+        //                   dto.NewStatus == "ReachedPickup" &&
+        //                   current != "Package Reached Hub" &&
+        //                   current != "Handed Over")
+        //               {
+        //                   throw new InvalidOperationException(
+        //                       "You can mark reached pickup only after the package has reached the hub.");
+        //               }
+
+        //               if (checkAgainstShipping &&
+        //                   dto.NewStatus == "PickedUp" &&
+        //                   current != "Handed Over" &&
+        //                   current != "ReachedPickup")
+        //               {
+        //                   throw new InvalidOperationException(
+        //                       "You can mark the package as picked up only after the hub has handed it over or the transporter has reached pickup.");
+        //               }
+
+        //               // ✅ NEW (S3) --------------------------------------------------------
+        //               // Multi transporter shipment: write to shipping_details ONLY when the final leg is Delivered.
+        //               // Single transporter shipment: write on every status, as today.
+        //               bool writeShipping = !isMultiLeg ||
+        //                                    (leg!.IsFinalLeg && dto.NewStatus == "Delivered");
+
+        //               if (writeShipping)
+        //               {
+        //                   shipping.ShippingStatus = dto.NewStatus switch
+        //                   {
+        //                       "ReachedPickup" => "ReachedPickup",
+        //                       "PickedUp" => "PickedUp",
+        //                       "InTransit" => "InTransit",
+        //                       "Delivered" => "Delivered",
+        //                       _ => shipping.ShippingStatus
+        //                   };
+        //               }
+        //               // ✅ END NEW ---------------------------------------------------------
+
+        //               // Generate tracking ID when transporter picks up the parcel
+        //               // (✅ changed: for a chain, only on the FIRST transporter's pickup)
+        //               if (dto.NewStatus == "PickedUp" &&
+        //                   (leg == null || leg.LegNumber == 1) &&
+        //                   string.IsNullOrEmpty(shipping.TrackingId))
+        //               {
+        //                   shipping.TrackingId = GenerateTrackingId(shipping.StoreOrderId);
+        //               }
+
+        //               // Mark delivery completion date (final delivery only)
+        //               if (dto.NewStatus == "Delivered" && writeShipping)      // ✅ changed
+        //               {
+        //                   shipping.DeliveredDate = DateTime.UtcNow;
+
+        //               }
+        //           }
+        //       }
+
+        //       // ── NOTIFY SHOPPER ONLY FOR REGISTERED SHOPPERS , Not for guest ──
+        //       if (!delivery.IsGuestOrder && delivery.ShopperRegId.HasValue)
+        //       {
+        //           // ✅ changed: different wording when the package only reached a hub
+        //           string shopperMessage = (isMiddleLeg && dto.NewStatus == "Delivered")
+        //               ? $"Your delivery ({delivery.DeliveryCode}) reached the transfer hub and is being verified."
+        //               : $"Your delivery ({delivery.DeliveryCode}) status is now: {dto.NewStatus}.";
+
+        //           _context.ShopperDBNotifications.Add(new ShopperDBNotifications
+        //           {
+        //               ShopperRegId = delivery.ShopperRegId.Value,
+        //               Title = "Delivery Update",
+        //               Message = shopperMessage,
+        //               IsRead = false,
+        //               CreatedDate = DateTime.UtcNow
+        //           });
+        //       }
+
+        //       // ── NOTIFY TRANSPORTER ──
+        //       _context.TransporterDBNotifications.Add(new TransporterDBNotifications
+        //       {
+        //           TransporterRegId = delivery.TransporterRegId,
+        //           Title = "Delivery Status Updated",
+        //           Message = $"Delivery {delivery.DeliveryCode} status changed to {dto.NewStatus}.",
+        //           IsRead = false,
+        //           CreatedDate = DateTime.UtcNow
+        //       });
+
+        //       await _context.SaveChangesAsync();
+
+        //       // send tracking id email to guests only (✅ changed: only for the first transporter's pickup)
+        //       if (dto.NewStatus == "PickedUp" &&
+        //         delivery.OrderId.HasValue &&
+        //         (leg == null || leg.LegNumber == 1))
+        //       {
+        //           var orderConfirmation =
+        //               await _orderRepository.GetOrderConfirmationAsync(delivery.OrderId.Value);
+
+        //           if (orderConfirmation != null &&
+        //               orderConfirmation.IsGuestOrder &&
+        //               !string.IsNullOrEmpty(orderConfirmation.ShopperEmail))
+        //           {
+        //               await _emailService.SendGuestNotificationforTracking(
+        //                   orderConfirmation.ShopperEmail,
+        //                   orderConfirmation.ShopperName,
+        //                   orderConfirmation
+        //               );
+        //           }
+        //       }
+        //       return true;
+        //   }
+
+
+
         public async Task<bool> UpdateDeliveryStatusAsync(UpdateDeliveryStatusDto dto)
         {
             var allowedStatuses = new List<string> { "ReachedPickup", "PickedUp", "InTransit", "Delivered" };
@@ -643,33 +853,28 @@ public async Task<TravelPlanDto> SaveTravelPlanAsync(TravelPlanDto dto)
 
             if (delivery == null) return false;
 
-            // Enforce forward-only transitions
             var validTransitions = new Dictionary<string, string>
-     {
-         { "Assigned",      "ReachedPickup" },
-         { "ReachedPickup", "PickedUp"       },
-         { "PickedUp",      "InTransit"      },
-         { "InTransit",     "Delivered"      }
-     };
+    {
+        { "Assigned",      "ReachedPickup" },
+        { "ReachedPickup", "PickedUp"       },
+        { "PickedUp",      "InTransit"      },
+        { "InTransit",     "Delivered"      }
+    };
 
             if (!validTransitions.TryGetValue(delivery.DeliveryStatus, out var expected)
                 || expected != dto.NewStatus)
                 return false;
 
-            // ✅ NEW (S1) ------------------------------------------------------------
-            // Find this transporter's leg. A transporter is used once per chain, so
-            // StoreOrderId + TransporterRegId is enough. null = old single transporter order.
             OrderTransportLeg? leg = null;
             if (delivery.StoreOrderId.HasValue)
             {
                 leg = await _context.OrderTransportLegs.FirstOrDefaultAsync(l =>
                     l.StoreOrderId == delivery.StoreOrderId.Value &&
-                    l.TransporterRegId == delivery.TransporterRegId);
+                    l.TransporterRegId == delivery.TransporterRegId &&
+                    l.LegType != "Local");                                   // CHANGED (A)
             }
 
-            bool isMiddleLeg = leg != null && !leg.IsFinalLeg;     // delivers to a hub, not to the shopper
-
-            // true when the shipment has more than one transporter (leg 1 of a chain is never final)
+            bool isMiddleLeg = leg != null && !leg.IsFinalLeg;
             bool isMultiLeg = leg != null && (!leg.IsFinalLeg || leg.LegNumber > 1);
 
             // 2nd and 3rd transporter can start only after the previous one delivered to the hub and the hub verified it
@@ -680,17 +885,15 @@ public async Task<TravelPlanDto> SaveTravelPlanAsync(TravelPlanDto dto)
                     l.ShippingDetailId == leg.ShippingDetailId &&
                     l.LegNumber == leg.LegNumber - 1);
 
-                // previous transporter must have delivered AND the hub must have verified the package
+                // CHANGED (B): hub status is on THIS leg (the leg that picks up from the hub), not on the previous leg
                 if (previousLeg == null || previousLeg.LegStatus != "Delivered" ||
-                    (previousLeg.HubStatus != "Reached hub" && previousLeg.HubStatus != "Handed over"))
+                    (leg.HubStatus != "Reached hub" && leg.HubStatus != "Handed over"))
                     throw new InvalidOperationException(
                         "The hub has not verified the previous transporter's delivery yet.");
             }
-            // ✅ END NEW -------------------------------------------------------------
 
             delivery.DeliveryStatus = dto.NewStatus;
 
-            // Stamp the matching timestamp column
             switch (dto.NewStatus)
             {
                 case "ReachedPickup": delivery.ReachedPickupAt = DateTime.UtcNow; break;
@@ -699,22 +902,14 @@ public async Task<TravelPlanDto> SaveTravelPlanAsync(TravelPlanDto dto)
                 case "Delivered": delivery.DeliveredAt = DateTime.UtcNow; break;
             }
 
-            // ✅ NEW (S2) ------------------------------------------------------------
-            // Keep the leg row in step with the delivery request
             if (leg != null)
             {
                 leg.LegStatus = dto.NewStatus;
 
                 if (dto.NewStatus == "Delivered")
-                {
                     leg.DeliveredAt = DateTime.UtcNow;
-                    // For a middle leg the HUB sets leg.HubStatus = "Reached hub" when it verifies the
-                    // package. That verification (not this update) is what makes the leg payable.
-                }
             }
-            // ✅ END NEW -------------------------------------------------------------
 
-            // ── SYNC ShippingDetails so shopper sees updated status ──
             if (delivery.StoreOrderId.HasValue)
             {
                 var shipping = await _context.ShippingDetails
@@ -722,12 +917,8 @@ public async Task<TravelPlanDto> SaveTravelPlanAsync(TravelPlanDto dto)
 
                 if (shipping != null)
                 {
-
                     var current = shipping.ShippingStatus;
 
-                    // ✅ changed: the hub checks read ShippingStatus, which only the origin hub flow sets.
-                    // So they apply to single transporter orders and to the FIRST leg only.
-                    // Later legs are checked against the previous leg above.
                     bool checkAgainstShipping = leg == null || leg.LegNumber == 1;
 
                     if (checkAgainstShipping &&
@@ -748,9 +939,6 @@ public async Task<TravelPlanDto> SaveTravelPlanAsync(TravelPlanDto dto)
                             "You can mark the package as picked up only after the hub has handed it over or the transporter has reached pickup.");
                     }
 
-                    // ✅ NEW (S3) --------------------------------------------------------
-                    // Multi transporter shipment: write to shipping_details ONLY when the final leg is Delivered.
-                    // Single transporter shipment: write on every status, as today.
                     bool writeShipping = !isMultiLeg ||
                                          (leg!.IsFinalLeg && dto.NewStatus == "Delivered");
 
@@ -765,10 +953,7 @@ public async Task<TravelPlanDto> SaveTravelPlanAsync(TravelPlanDto dto)
                             _ => shipping.ShippingStatus
                         };
                     }
-                    // ✅ END NEW ---------------------------------------------------------
 
-                    // Generate tracking ID when transporter picks up the parcel
-                    // (✅ changed: for a chain, only on the FIRST transporter's pickup)
                     if (dto.NewStatus == "PickedUp" &&
                         (leg == null || leg.LegNumber == 1) &&
                         string.IsNullOrEmpty(shipping.TrackingId))
@@ -776,19 +961,15 @@ public async Task<TravelPlanDto> SaveTravelPlanAsync(TravelPlanDto dto)
                         shipping.TrackingId = GenerateTrackingId(shipping.StoreOrderId);
                     }
 
-                    // Mark delivery completion date (final delivery only)
-                    if (dto.NewStatus == "Delivered" && writeShipping)      // ✅ changed
+                    if (dto.NewStatus == "Delivered" && writeShipping)
                     {
                         shipping.DeliveredDate = DateTime.UtcNow;
-
                     }
                 }
             }
 
-            // ── NOTIFY SHOPPER ONLY FOR REGISTERED SHOPPERS , Not for guest ──
             if (!delivery.IsGuestOrder && delivery.ShopperRegId.HasValue)
             {
-                // ✅ changed: different wording when the package only reached a hub
                 string shopperMessage = (isMiddleLeg && dto.NewStatus == "Delivered")
                     ? $"Your delivery ({delivery.DeliveryCode}) reached the transfer hub and is being verified."
                     : $"Your delivery ({delivery.DeliveryCode}) status is now: {dto.NewStatus}.";
@@ -803,7 +984,6 @@ public async Task<TravelPlanDto> SaveTravelPlanAsync(TravelPlanDto dto)
                 });
             }
 
-            // ── NOTIFY TRANSPORTER ──
             _context.TransporterDBNotifications.Add(new TransporterDBNotifications
             {
                 TransporterRegId = delivery.TransporterRegId,
@@ -815,7 +995,6 @@ public async Task<TravelPlanDto> SaveTravelPlanAsync(TravelPlanDto dto)
 
             await _context.SaveChangesAsync();
 
-            // send tracking id email to guests only (✅ changed: only for the first transporter's pickup)
             if (dto.NewStatus == "PickedUp" &&
               delivery.OrderId.HasValue &&
               (leg == null || leg.LegNumber == 1))
@@ -836,6 +1015,7 @@ public async Task<TravelPlanDto> SaveTravelPlanAsync(TravelPlanDto dto)
             }
             return true;
         }
+
         //Generate tracking id based on storeorderid
         private string GenerateTrackingId(int storeOrderId)
         {
@@ -1086,6 +1266,65 @@ public async Task<TravelPlanDto> SaveTravelPlanAsync(TravelPlanDto dto)
 
         // mark delivered status
 
+        //public async Task<(string Message, bool IsFinalDelivery)> MarkAsDeliveredAsync(int storeOrderId)
+        //{
+        //    var shipping = await _context.ShippingDetails
+        //        .FirstOrDefaultAsync(x => x.StoreOrderId == storeOrderId);
+
+        //    if (shipping == null)
+        //        throw new Exception("Shipping record not found");
+
+        //    var legs = await _context.OrderTransportLegs
+        //        .Where(l => l.StoreOrderId == storeOrderId)
+        //        .OrderBy(l => l.LegNumber)
+        //        .ToListAsync();
+
+        //    // ── OLD ORDER, no legs: exactly as before ──
+        //    if (legs.Count == 0)
+        //    {
+        //        shipping.ShippingStatus = "Delivered";
+        //        shipping.DeliveredDate = DateTime.UtcNow;
+
+        //        await _context.SaveChangesAsync();
+        //        return ("Delivery marked as completed", true);
+        //    }
+
+        //    // ── ORDER WITH LEGS ──
+        //    // the leg being delivered now = first leg that is not Delivered yet
+        //    var currentLeg = legs.FirstOrDefault(l => l.LegStatus != "Delivered");
+
+        //    if (currentLeg == null)
+        //        throw new Exception("All transporters have already delivered this package.");
+
+        //    // 2nd and 3rd transporter: the hub must have verified the previous leg first
+        //    if (currentLeg.LegNumber > 1)
+        //    {
+        //        var previousLeg = legs.First(l => l.LegNumber == currentLeg.LegNumber - 1);
+
+        //        if (previousLeg.HubStatus != "Reached hub" && previousLeg.HubStatus != "Handed over")
+        //            throw new Exception("The hub has not verified the previous transporter's delivery yet.");
+        //    }
+
+        //    // update the leg row
+        //    currentLeg.LegStatus = "Delivered";
+        //    currentLeg.DeliveredAt = DateTime.UtcNow;
+
+        //    if (currentLeg.IsFinalLeg)
+        //    {
+        //        // FINAL leg: only now is shipping_details updated
+        //        shipping.ShippingStatus = "Delivered";
+        //        shipping.DeliveredDate = DateTime.UtcNow;
+
+        //        await _context.SaveChangesAsync();
+        //        return ("Delivery marked as completed", true);
+        //    }
+
+        //    // MIDDLE leg: shipping_details is NOT touched. The hub verifies it next.
+        //    await _context.SaveChangesAsync();
+        //    return ("Delivered to the hub. Waiting for hub verification.", false);
+        //}
+
+
         public async Task<(string Message, bool IsFinalDelivery)> MarkAsDeliveredAsync(int storeOrderId)
         {
             var shipping = await _context.ShippingDetails
@@ -1095,11 +1334,11 @@ public async Task<TravelPlanDto> SaveTravelPlanAsync(TravelPlanDto dto)
                 throw new Exception("Shipping record not found");
 
             var legs = await _context.OrderTransportLegs
-                .Where(l => l.StoreOrderId == storeOrderId)
+                .Where(l => l.StoreOrderId == storeOrderId && l.LegType != "Local")   // CHANGED (C): local leg is not handled here
                 .OrderBy(l => l.LegNumber)
                 .ToListAsync();
 
-            // ── OLD ORDER, no legs: exactly as before ──
+            // OLD ORDER, no legs: exactly as before
             if (legs.Count == 0)
             {
                 shipping.ShippingStatus = "Delivered";
@@ -1109,8 +1348,6 @@ public async Task<TravelPlanDto> SaveTravelPlanAsync(TravelPlanDto dto)
                 return ("Delivery marked as completed", true);
             }
 
-            // ── ORDER WITH LEGS ──
-            // the leg being delivered now = first leg that is not Delivered yet
             var currentLeg = legs.FirstOrDefault(l => l.LegStatus != "Delivered");
 
             if (currentLeg == null)
@@ -1119,19 +1356,17 @@ public async Task<TravelPlanDto> SaveTravelPlanAsync(TravelPlanDto dto)
             // 2nd and 3rd transporter: the hub must have verified the previous leg first
             if (currentLeg.LegNumber > 1)
             {
-                var previousLeg = legs.First(l => l.LegNumber == currentLeg.LegNumber - 1);
-
-                if (previousLeg.HubStatus != "Reached hub" && previousLeg.HubStatus != "Handed over")
+                // CHANGED (C): hub status is on the current leg (the leg that picks up from the hub)
+                if (currentLeg.HubStatus != "Reached hub" && currentLeg.HubStatus != "Handed over")
                     throw new Exception("The hub has not verified the previous transporter's delivery yet.");
             }
 
-            // update the leg row
             currentLeg.LegStatus = "Delivered";
             currentLeg.DeliveredAt = DateTime.UtcNow;
 
             if (currentLeg.IsFinalLeg)
             {
-                // FINAL leg: only now is shipping_details updated
+                // old orders only: new orders never have a final long-distance leg (the local leg is the final one)
                 shipping.ShippingStatus = "Delivered";
                 shipping.DeliveredDate = DateTime.UtcNow;
 
@@ -1139,41 +1374,11 @@ public async Task<TravelPlanDto> SaveTravelPlanAsync(TravelPlanDto dto)
                 return ("Delivery marked as completed", true);
             }
 
-            // MIDDLE leg: shipping_details is NOT touched. The hub verifies it next.
+            // MIDDLE / LAST long-distance leg: shipping_details is NOT touched. The hub verifies it next.
             await _context.SaveChangesAsync();
             return ("Delivered to the hub. Waiting for hub verification.", false);
         }
-        //public async Task<string> MarkAsDeliveredAsync(int storeOrderId)
-        //{
-        //    var shipping = await _context.ShippingDetails
-        //        .FirstOrDefaultAsync(x => x.StoreOrderId == storeOrderId);
 
-        //    if (shipping == null)
-        //        throw new Exception("Shipping record not found");
-
-        //    // No file upload
-
-        //    // Update status
-        //    shipping.ShippingStatus = "Delivered";
-        //    shipping.DeliveredDate = DateTime.UtcNow;
-
-        //    await _context.SaveChangesAsync();
-
-        //    // Trigger transporter payout
-
-
-        //    return "Delivery marked as completed";
-
-        //}
-
-        // sender orders Repository
-        //public async Task<List<SenderOrder>> GetTransporterDeliversSendersOrdersAsync(int transporterRegId)
-        //{
-        //    return await _context.SenderOrders
-        //        .Where(x => x.TransporterRegId == transporterRegId)
-        //        .OrderByDescending(x => x.CreatedAt)
-        //        .ToListAsync();
-        //}
         public async Task<List<SenderOrder>> GetTransporterDeliversSendersOrdersAsync(int transporterRegId)
         {
             var myLegs = await _context.SenderOrderLegs

@@ -2,6 +2,7 @@
 using Microsoft.EntityFrameworkCore;
 using MimeKit.Encodings;
 using mytown.DataAccess.Interfaces;
+using mytown.DTOs;
 using mytown.Helpers;
 using mytown.Models;
 using mytown.Models.DTO_s;
@@ -38,6 +39,12 @@ namespace mytown.Services.Implementations
             _logger = logger;
             _httpClient = httpClient;
         }
+
+        private readonly ILocalPlanRepository _localRepo;       // add to the constructor too
+
+        private const decimal LocalDeliveryCharge = 25m;
+        private const int LocalMaxPackagesPerSlot = 2;
+        private static readonly string[] LocalActiveStatuses = { "Pending", "Assigned" };
 
         public async Task<bool> IsCourierEmailTakenAsync(string email)
         {
@@ -545,6 +552,20 @@ return created;
             DateTime now = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(
                 DateTime.UtcNow, "India Standard Time");
 
+            // SAME PINCODE: check local plans first. No hub is involved.
+            if (string.Equals(storePincode?.Trim(), shopperPincode?.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                var localMatches = await _localRepo.FindMatchesAsync(
+                    storePincode!.Trim(), packageWeight, now.Date, now.TimeOfDay,
+                    LocalMaxPackagesPerSlot, LocalActiveStatuses, take: 1);
+
+                var m = localMatches.FirstOrDefault();
+                if (m != null)
+                    return BuildLocalResult(m, now);
+
+                // no local plan: fall through to the intercity search below
+            }
+
             // STEP 1: one transporter (existing logic)
             var oneLeg = await _repo.GetDirectPlanAsync(
                 storePincode, shopperPincode, packageWeight, now);
@@ -677,6 +698,55 @@ return created;
                 }).ToList()
             };
         }
+
+        private static BestcourierinfoDto BuildLocalResult(LocalPlanMatchRow m, DateTime now)
+        {
+            var start = m.SlotDate.Date.Add(m.StartTime);
+            var end = m.SlotDate.Date.Add(m.EndTime);
+
+            TimeSpan total = end - now;
+            if (total < TimeSpan.Zero) total = TimeSpan.Zero;
+
+            int totalDays = (int)total.TotalDays;
+            string totalText = totalDays > 0 ? $"{totalDays} day(s) {total.Hours} hr" : $"{total.Hours} hr";
+            int estimatedDays = Math.Max(1, (end.Date - now.Date).Days);
+
+            return new BestcourierinfoDto
+            {
+                BranchId = 0,
+                ShippingMode = "P2P",
+                IsLocalDelivery = true,
+                Cost = LocalDeliveryCharge,                       // Rs 25
+                HopCount = 1,
+                MaxDeliveryDays = estimatedDays,
+                DeliveryDaysRange = estimatedDays <= 1 ? "Same day / Next day" : $"{estimatedDays} days",
+                EstimatedDeliveryDate = end.ToString("MMM dd, yyyy", System.Globalization.CultureInfo.InvariantCulture),
+                TotalDurationHours = Math.Round(total.TotalHours, 1),
+                TotalDurationText = totalText,
+
+                TransporterRegId = m.TransporterRegId,
+                TransporterPlanId = 0,                            // a local plan, not a travel plan
+                TransporterName = m.TransporterName,
+                VehicleType = "",
+
+                Hops = new List<TransportHopDto>
+        {
+            new TransportHopDto
+            {
+                LegNumber = 1,
+                IsFinalLeg = true,
+                TransporterRegId = m.TransporterRegId,
+                TransporterPlanId = 0,
+                TransporterName = m.TransporterName,
+                VehicleType = "",
+                FromPin = "", ToPin = "",                 // same pincode
+                StartDate = start,
+                ArrivalDate = end
+            }
+        }
+            };
+        }
+
     }
-    }
+}
 

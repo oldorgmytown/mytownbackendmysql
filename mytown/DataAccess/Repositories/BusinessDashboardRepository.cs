@@ -1689,6 +1689,22 @@ public class BusinessDashboardRepository : IBusinessDashboardRepository
         shipping.ShippingStatus = "Delivered";
         shipping.DeliveredDate = DateTime.UtcNow;  
     }
+
+    public async Task<TransporterContactDto?> GetSamePincodeLocalTransporterAsync(int storeOrderId)
+    {
+        return await (
+            from l in _context.OrderTransportLegs
+            join t in _context.TransporterRegisters on l.TransporterRegId equals t.TransporterRegId
+            where l.StoreOrderId == storeOrderId && l.LegType == "Local" && l.LegNumber == 1
+            select new TransporterContactDto
+            {
+                TransporterRegId = t.TransporterRegId,
+                Name = t.TransporterName,
+                Email = t.Email                       
+            })
+            .AsNoTracking()
+            .FirstOrDefaultAsync();
+    }
 }
 
 

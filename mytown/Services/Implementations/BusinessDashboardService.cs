@@ -198,6 +198,9 @@ namespace mytown.Services.Implementations
 
             bool isPickup = string.Equals(shipping.ShippingType, "Pickup", StringComparison.OrdinalIgnoreCase);
 
+            // ✅ NEW: same-pincode order = local leg 1, the local transporter picks up from the store (null for every other order)
+            var localTransporter = await _repository.GetSamePincodeLocalTransporterAsync(storeOrderId);
+
 
             // 4️⃣ NEW: Shopper in-app notification for pickup
             PickupNotificationInfo? pickupInfo = null;
@@ -236,20 +239,18 @@ namespace mytown.Services.Implementations
             }
 
             // 6️⃣ Transporter notification
-            //if (shipping.TransporterRegId.HasValue &&
-            //    shipping.TransporterRegister != null)
-            //{
-            //    var transporterNotification = new TransporterDBNotifications
-            //    {
-            //        TransporterRegId = shipping.TransporterRegId.Value,
-            //        Title = "Order Ready to Ship",
-            //        Message = $"StoreOrder #{storeOrderId} is ready for pickup."
-            //    };
-
-            //    await _repository.AddTransporterNotificationAsync(
-            //        transporterNotification
-            //    );
-            //}
+            // ✅ NEW: only for a same-pincode order (travel transporters are told by the hub flow)
+            if (localTransporter != null)
+            {
+                await _repository.AddTransporterNotificationAsync(new TransporterDBNotifications
+                {
+                    TransporterRegId = localTransporter.TransporterRegId,
+                    Title = "Order Ready to Ship",
+                    Message = $"StoreOrder #{storeOrderId} is ready for pickup at the store.",
+                    IsRead = false,
+                    CreatedDate = DateTime.UtcNow
+                });
+            }
 
 
             //  mark notified for thia package 
@@ -286,18 +287,27 @@ namespace mytown.Services.Implementations
                 );
             }
 
-            //if (orderDetails != null &&
-            //    shipping.TransporterRegId.HasValue &&
-            //    shipping.TransporterRegister != null)
-            //{
-            //    await _emailService.SendPackagerdyEmailToTransporterAsync(
-            //        orderDetails.TransporterEmail,
-            //        orderDetails.TransporterName,
-            //        orderDetails,packageSummary
-            //    );
-            //}
+            // ✅ NEW: same-pincode order: the "package ready" email goes to the local transporter (pickup at the store).
+            // Other orders keep the hub flow, so nothing is sent to a transporter from here.
+            if (orderDetails != null && localTransporter != null &&
+                !string.IsNullOrWhiteSpace(localTransporter.Email))
+            {
+                try
+                {
+                    await _emailService.SendPackagerdyEmailToTransporterAsync(
+                        localTransporter.Email,
+                        string.IsNullOrWhiteSpace(localTransporter.Name) ? "Transporter" : localTransporter.Name,
+                        orderDetails,
+                        packageSummary
+                    );
+                }
+                catch
+                {
+                    // the status and notifications are already saved: an email problem must not fail ready-to-ship
+                }
+            }
         }
-       
+
 
         // Get monthly Revenue for summary page
 

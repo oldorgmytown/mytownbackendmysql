@@ -160,4 +160,24 @@ namespace mytown.DTOs
         public static ServiceResult<T> Fail(string error) => new() { Success = false, Error = error };
         public static ServiceResult<T> NotFound(string error) => new() { Success = false, IsNotFound = true, Error = error };
     }
+
+    // Raw row from the matching query (the service formats it into LocalPlanMatchDto)
+    public class LocalPlanMatchRow
+    {
+        public int LocalPlanId { get; set; }
+        public int SlotId { get; set; }
+        public int TransporterRegId { get; set; }
+        public string TransporterName { get; set; } = "";
+        public string TransporterPhone { get; set; } = "";
+        public string VehicleType { get; set; } = "";
+        public string? VehicleRegistration { get; set; }
+        public string? VehicleName { get; set; }
+        public decimal MaxWeightKg { get; set; }
+        public string? PackageSize { get; set; }
+        public int DeliveryRadiusKm { get; set; }
+        public DateTime SlotDate { get; set; }
+        public TimeSpan StartTime { get; set; }
+        public TimeSpan EndTime { get; set; }
+        public int AssignedPackages { get; set; }
+    }
 }
