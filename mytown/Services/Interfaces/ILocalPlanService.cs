@@ -18,6 +18,8 @@ namespace mytown.Services.Interfaces
         Task<List<LocalDeliveryItemDto>> GetLocalDeliveriesAsync(int transporterRegId);
         Task<ServiceResult<LocalDeliveryUpdateResultDto>> UpdateLocalDeliveryStatusAsync(LocalDeliveryStatusDto dto);
 
+        Task<ServiceResult<LocalPlanDeactivateResultDto>> DeactivateAsync(int localPlanId, LocalPlanDeactivateDto dto);
+
 
     }
 }

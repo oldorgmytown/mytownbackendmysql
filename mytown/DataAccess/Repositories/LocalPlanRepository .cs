@@ -363,6 +363,29 @@ namespace mytown.Repositories
         }
         // (SaveChangesAsync already exists in the repository)
 
+        public async Task<Dictionary<int, int>> GetActiveRequestCountsBySlotAsync(int localPlanId, string[] activeStatuses) =>
+    await _context.TransporterLocalPlanRequests
+        .AsNoTracking()
+        .Where(r => r.LocalPlanId == localPlanId && activeStatuses.Contains(r.Status))
+        .GroupBy(r => r.SlotId)
+        .Select(g => new { SlotId = g.Key, Count = g.Count() })
+        .ToDictionaryAsync(x => x.SlotId, x => x.Count);
+
+        // old Cancelled/Expired requests of dates that are being deleted (added to the context, saved by the service)
+        public async Task RemoveInactiveRequestsForSlotsAsync(IEnumerable<int> slotIds, string[] activeStatuses)
+        {
+            var ids = slotIds.ToList();
+            if (ids.Count == 0) return;
+
+            var old = await _context.TransporterLocalPlanRequests
+                .Where(r => ids.Contains(r.SlotId) && !activeStatuses.Contains(r.Status))
+                .ToListAsync();
+
+            if (old.Count > 0)
+                _context.TransporterLocalPlanRequests.RemoveRange(old);
+        }
+
+
 
     }
 }

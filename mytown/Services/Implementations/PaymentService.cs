@@ -285,77 +285,12 @@ public async Task<Payments> AddRazorpayPaymentAsync(
             return _paymentRepo.GetShopperDetailsByOrderId(orderId);
         }
 
-        //public async Task ProcessPostPaymentAsync(int orderId)
-        //{
-        //    var shippingDetails = _paymentRepo.GetShippingDetailsByOrderId(orderId);
-
-        //    var storeWiseShipments = shippingDetails
-        //        .GroupBy(s => s.StoreOrderId)
-        //        .Select(g => g.First())
-        //        .ToList();
-
-        //    foreach (var shipping in storeWiseShipments)
-        //    {
-        //        if (shipping.ShippingType?.Trim().ToLower() == "p2p")
-        //        {
-        //            // ✅ Read TransporterRegId directly from 
-        //            if (!shipping.TransporterRegId.HasValue || shipping.TransporterRegId <= 0)
-        //                continue;
-
-        //            int transporterRegId = shipping.TransporterRegId.Value;
-
-        //            var storeOrder = await _paymentRepo.GetStoreOrderByIdAsync(shipping.StoreOrderId);
-        //            if (storeOrder == null) continue;
-
-        //            await _paymentRepo.CreateP2PDeliveryRequestAsync(new CreateP2PDeliveryRequestDto
-        //            {
-        //                PlanId = shipping.TransporterPlanId ?? 0,
-        //                TransporterRegId = transporterRegId,
-        //                ShopperRegId = storeOrder.Order.ShopperRegId,
-        //                GuestRegId = storeOrder.Order.GuestRegId,
-        //                IsGuestOrder = storeOrder.Order.IsGuestOrder,
-        //                OrderId          = orderId,
-        //                StoreOrderId     = shipping.StoreOrderId,
-        //                PickupLocation   = await _paymentRepo.GetStoreAddressAsync(storeOrder.StoreId),
-        //                DropoffLocation  = shipping.DeliveryAddress,
-        //                PackageWeightKg  = await _paymentRepo.GetStoreOrderWeightAsync(shipping.StoreOrderId),
-        //                NumberOfPackages = await _paymentRepo.GetStoreOrderItemCountAsync(shipping.StoreOrderId),
-        //                DeliveryFee      = shipping.Cost,
-        //                PackageTags      = "NA"
-        //            });
-
-        //            // ✅ Notify transporter
-        //            await CreateTransporterNotificationAsync(
-        //                transporterRegId: transporterRegId,
-        //                title: "New P2P Delivery Request",
-        //                message: $"A new delivery for Order #{orderId} has been assigned to you. Check your dashboard."
-        //            );
-
-        //            await _paymentRepo.UpdateOrderStatusAsync(orderId, "Paid");
-        //        }
-        //        else
-        //        {
-        //                    if (shipping.BranchId.HasValue)
-        //                    {
-        //                        var courierId = await _paymentRepo
-        //                            .GetCourierIdByBranchIdAsync(shipping.BranchId.Value);
-
-        //                        await AddCourierNotificationAsync(
-        //                            courierId: courierId,
-        //                            branchId: shipping.BranchId.Value,
-        //                            title: "New Order Assigned",
-        //                            message: $"StoreOrder #{shipping.StoreOrderId} needs to be shipped."
-        //                        );
-        //                    }
-        //                }
-        //    }
-        //}
-
-
         // ---------------------------------------------------------------------------
         // 2. ProcessPostPaymentAsync: one delivery request for EACH transporter (leg)
         //    Changes are marked  ✅ NEW. Old orders with no leg rows work as before.
         // ---------------------------------------------------------------------------
+
+
         public async Task ProcessPostPaymentAsync(int orderId)
         {
             var shippingDetails = _paymentRepo.GetShippingDetailsByOrderId(orderId);
@@ -372,20 +307,32 @@ public async Task<Payments> AddRazorpayPaymentAsync(
                     var storeOrder = await _paymentRepo.GetStoreOrderByIdAsync(shipping.StoreOrderId);
                     if (storeOrder == null) continue;
 
-                    // ✅ NEW (P1) ------------------------------------------------------------
-                    // Legs saved when the order was created (1, 2 or 3 transporters)
                     var legs = await _paymentRepo.GetLegsByStoreOrderIdAsync(shipping.StoreOrderId);
 
                     var requests = new List<P2PLegRequestInfoDto>();
 
                     if (legs.Count > 0)
                     {
-                        // placeholder text until you have a hub address table
-                        string HubText(string pin) => $"Transfer hub (pincode {pin})";
+                        // ✅ CHANGED: real hub name and address for every pincode used by the travel legs
+                        var hubTexts = new Dictionary<string, string>();
+                        foreach (var pin in legs.Where(l => l.LegType != "Local")
+                                                .SelectMany(l => new[] { l.FromPin, l.ToPin })
+                                                .Where(p => !string.IsNullOrWhiteSpace(p))
+                                                .Distinct())
+                        {
+                            hubTexts[pin] = await _paymentRepo.GetHubAddressTextAsync(pin)
+                                            ?? $"Transfer hub (pincode {pin})";   // fallback if no hub row
+                        }
+
+                        string HubText(string pin) =>
+                            hubTexts.TryGetValue(pin, out var t) ? t : $"Transfer hub (pincode {pin})";
 
                         string storeAddressForLeg1 = await _paymentRepo.GetStoreAddressAsync(storeOrder.StoreId);
 
-                        foreach (var leg in legs.Where(l => l.LegType == "Local"))
+                        // ✅ CHANGED: != "Local" (was == "Local"). The local leg is created later, at the last hub.
+                        var travelLegs = legs.Where(l => l.LegType != "Local").ToList();
+
+                        foreach (var leg in travelLegs)
                         {
                             requests.Add(new P2PLegRequestInfoDto
                             {
@@ -393,9 +340,23 @@ public async Task<Payments> AddRazorpayPaymentAsync(
                                 TransporterRegId = leg.TransporterRegId,
                                 PickupLocation = leg.LegNumber == 1 ? storeAddressForLeg1 : HubText(leg.FromPin),
                                 DropoffLocation = leg.IsFinalLeg ? shipping.DeliveryAddress : HubText(leg.ToPin),
-                                DeliveryFee = leg.LegCost,                       // each transporter's own fee
-                                LegText = legs.Count > 1 ? $" (leg {leg.LegNumber} of {legs.Count})" : ""
+                                DeliveryFee = leg.LegCost,
+                                LegText = travelLegs.Count > 1 ? $" (leg {leg.LegNumber} of {travelLegs.Count})" : ""   // ✅ CHANGED: count travel legs only
                             });
+                        }
+
+                        // ✅ NEW: same-pincode order = a local leg 1 (no hub). Notify the local transporter now.
+                        var sameLocal = legs.FirstOrDefault(l => l.LegType == "Local" && l.LegNumber == 1);
+                        if (sameLocal != null)
+                        {
+                            await _paymentRepo.MarkLocalRequestAssignedAsync(sameLocal.LocalRequestId);
+
+                            await CreateTransporterNotificationAsync(
+                                transporterRegId: sameLocal.TransporterRegId,
+                                title: "New Local Delivery",
+                                message: $"Order #{orderId}: pick up from the store ({storeAddressForLeg1}) and deliver to the shopper on " +
+                                         $"{sameLocal.PlannedStart:dd MMM yyyy}, {sameLocal.PlannedStart:hh:mm tt} to {sameLocal.PlannedArrival:hh:mm tt}. " +
+                                         "Check your dashboard.");
                         }
                     }
                     else
@@ -415,7 +376,6 @@ public async Task<Payments> AddRazorpayPaymentAsync(
                         });
                     }
 
-                    // weight and item count are the same for every transporter, so read them once
                     var packageWeightKg = await _paymentRepo.GetStoreOrderWeightAsync(shipping.StoreOrderId);
                     var numberOfPackages = await _paymentRepo.GetStoreOrderItemCountAsync(shipping.StoreOrderId);
 
@@ -438,14 +398,12 @@ public async Task<Payments> AddRazorpayPaymentAsync(
                             PackageTags = "NA"
                         });
 
-                        // ✅ Notify each transporter
                         await CreateTransporterNotificationAsync(
                             transporterRegId: req.TransporterRegId,
                             title: "New P2P Delivery Request",
                             message: $"A new delivery for Order #{orderId}{req.LegText} has been assigned to you. Check your dashboard."
                         );
                     }
-                    // ✅ END NEW -------------------------------------------------------------
 
                     await _paymentRepo.UpdateOrderStatusAsync(orderId, "Paid");
                 }

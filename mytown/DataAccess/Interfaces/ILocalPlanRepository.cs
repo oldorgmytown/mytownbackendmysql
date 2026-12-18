@@ -54,10 +54,13 @@ namespace mytown.DataAccess.Interfaces
         Task<ShippingDetails?> GetShippingForUpdateAsync(int shippingDetailId);
         Task<OrderShopperInfo?> GetOrderShopperInfoAsync(int orderId);
         void QueueNotifications(ShopperDBNotifications? shopper, TransporterDBNotifications transporter);
+
+        Task<Dictionary<int, int>> GetActiveRequestCountsBySlotAsync(int localPlanId, string[] activeStatuses);
+        Task RemoveInactiveRequestsForSlotsAsync(IEnumerable<int> slotIds, string[] activeStatuses);
     }
 
 
 
-       // Task<TransporterTravelPlan?> GetOverlappingTravelPlanAsync(int transporterRegId, DateTime slotStart, DateTime slotEnd);
-    }
+    // Task<TransporterTravelPlan?> GetOverlappingTravelPlanAsync(int transporterRegId, DateTime slotStart, DateTime slotEnd);
+}
 

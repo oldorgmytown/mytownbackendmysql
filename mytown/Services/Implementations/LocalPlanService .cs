@@ -699,7 +699,7 @@ namespace mytown.Services
                 LocalRequestId = r.LocalRequestId,
                 StoreOrderId = r.StoreOrderId,
                 Status = r.LegStatus,
-                HandedOverByHub = r.HubStatus == "Handed over",
+                HandedOverByHub = r.HubStatus == "Handed over" || r.HubName == null,
                 SlotDisplay = $"{FormatDate(r.SlotDate)} {FormatTime(r.StartTime)} – {FormatTime(r.EndTime)}",
                 PackageWeightKg = r.PackageWeightKg,
                 DeliveryPincode = r.DeliveryPincode,
@@ -735,7 +735,9 @@ namespace mytown.Services
                     "Status update failed. Allowed flow: Assigned → PickedUp → InTransit → Delivered.");
 
             // the hub must have handed the package over first (hub status is saved on this local leg)
-            if (dto.NewStatus == "PickedUp" && leg.HubStatus != "Handed over")
+            // if (dto.NewStatus == "PickedUp" && leg.HubStatus != "Handed over")
+            // now: leg 1 is a same-pincode order (picked up at the store), so no hub handover is needed
+            if (dto.NewStatus == "PickedUp" && leg.LegNumber > 1 && leg.HubStatus != "Handed over")
                 return ServiceResult<LocalDeliveryUpdateResultDto>.Fail("The hub has not handed over the package yet.");
 
             var shipping = await _repo.GetShippingForUpdateAsync(leg.ShippingDetailId);
@@ -748,11 +750,13 @@ namespace mytown.Services
             {
                 leg.DeliveredAt = DateTime.UtcNow;
 
-                // the local leg is the final delivery: only now is shipping_details updated
+                // the local leg is the final stretch: the shopper sees every status (PickedUp, InTransit, Delivered)
                 if (shipping != null && leg.IsFinalLeg)
                 {
-                    shipping.ShippingStatus = "Delivered";
-                    shipping.DeliveredDate = DateTime.UtcNow;
+                    shipping.ShippingStatus = dto.NewStatus;
+
+                    if (dto.NewStatus == "Delivered")
+                        shipping.DeliveredDate = DateTime.UtcNow;
                 }
             }
 
@@ -792,5 +796,80 @@ namespace mytown.Services
                 IsFinalDelivery = isFinal
             });
         }
+
+        public async Task<ServiceResult<LocalPlanDeactivateResultDto>> DeactivateAsync(int localPlanId, LocalPlanDeactivateDto dto)
+        {
+            var plan = await _repo.GetPlanForUpdateAsync(localPlanId);
+            if (plan == null || plan.TransporterRegId != dto.TransporterRegId)
+                return ServiceResult<LocalPlanDeactivateResultDto>.NotFound("Local plan not found.");
+
+            if (!plan.IsActive)
+                return ServiceResult<LocalPlanDeactivateResultDto>.Fail("This plan is already deactivated.");
+
+            if (dto.Month.HasValue != dto.Year.HasValue)
+                return ServiceResult<LocalPlanDeactivateResultDto>.Fail("Send both month and year, or neither.");
+
+            var now = NowIst;
+
+            // upcoming dates (optionally only one month)
+            var candidates = plan.Slots
+                .Where(s => s.SlotDate.Date.Add(s.EndTime) > now
+                         && (!dto.Month.HasValue || (s.SlotDate.Month == dto.Month && s.SlotDate.Year == dto.Year)))
+                .OrderBy(s => s.SlotDate).ThenBy(s => s.StartTime)
+                .ToList();
+
+            if (candidates.Count == 0)
+                return ServiceResult<LocalPlanDeactivateResultDto>.Fail("There are no upcoming dates to deactivate.");
+
+            var counts = await _repo.GetActiveRequestCountsBySlotAsync(plan.LocalPlanId, ActiveRequestStatuses);
+
+            var blocked = candidates.Where(s => counts.ContainsKey(s.SlotId)).ToList();
+            var toRemove = candidates.Where(s => !counts.ContainsKey(s.SlotId)).ToList();
+
+            if (toRemove.Count > 0)
+            {
+                await _repo.RemoveInactiveRequestsForSlotsAsync(toRemove.Select(s => s.SlotId), ActiveRequestStatuses);
+                _repo.RemoveSlots(toRemove);
+            }
+
+            // nothing upcoming left (blocked dates still count as upcoming): the whole plan goes inactive
+            bool anyUpcomingLeft = plan.Slots.Any(s =>
+                !toRemove.Contains(s) && s.SlotDate.Date.Add(s.EndTime) > now);
+
+            if (!anyUpcomingLeft)
+            {
+                plan.IsActive = false;
+                plan.PlanStatus = "Cancelled";
+            }
+
+            if (toRemove.Count > 0 || !anyUpcomingLeft)
+            {
+                plan.UpdatedAt = DateTime.UtcNow;
+                await _repo.SaveChangesAsync();
+            }
+
+            var result = new LocalPlanDeactivateResultDto
+            {
+                LocalPlanId = plan.LocalPlanId,
+                DeactivatedDates = toRemove.Select(s => FormatDate(s.SlotDate)).ToList(),
+                BlockedDates = blocked.Select(s => new BlockedSlotDto
+                {
+                    SlotId = s.SlotId,
+                    SlotDate = s.SlotDate.ToString("yyyy-MM-dd"),
+                    Display = $"{FormatDate(s.SlotDate)} {FormatTime(s.StartTime)} – {FormatTime(s.EndTime)}",
+                    AssignedPackages = counts[s.SlotId]
+                }).ToList(),
+                PlanDeactivated = !anyUpcomingLeft
+            };
+
+            result.Message =
+                toRemove.Count == 0 ? "No date could be deactivated: all of them have packages assigned." :
+                blocked.Count == 0 ? (result.PlanDeactivated ? "The plan is deactivated." : "The selected dates are deactivated.") :
+                $"{toRemove.Count} date(s) deactivated. {blocked.Count} date(s) could not be deactivated because packages are assigned.";
+
+            return ServiceResult<LocalPlanDeactivateResultDto>.Ok(result);
+        }
+
+
     }
 }

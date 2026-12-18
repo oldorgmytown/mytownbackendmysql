@@ -136,5 +136,7 @@ namespace mytown.DataAccess.Interfaces
         Task<PickupNotificationInfo?> GetPickupNotificationInfoAsync(int storeOrderId);
         Task AddShopperNotificationAsync(ShopperDBNotifications notification);
         Task MarkShippingDeliveredAsync(int storeOrderId);
+
+        Task<TransporterContactDto?> GetSamePincodeLocalTransporterAsync(int storeOrderId);
     }
 }

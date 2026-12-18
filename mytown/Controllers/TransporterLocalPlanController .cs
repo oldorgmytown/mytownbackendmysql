@@ -195,5 +195,28 @@ namespace mytown.Controllers
             });
         }
 
+
+        // PUT api/transporter/local-plan/deactivate-plan?localPlanId=12
+        [HttpPut("deactivate-plan")]
+        public async Task<IActionResult> Deactivate([FromQuery] int localPlanId, [FromBody] LocalPlanDeactivateDto dto)
+        {
+            if (!ModelState.IsValid)
+            {
+                var firstError = ModelState.Values
+                    .SelectMany(v => v.Errors)
+                    .Select(e => e.ErrorMessage)
+                    .FirstOrDefault(m => !string.IsNullOrWhiteSpace(m)) ?? "Invalid data.";
+                return BadRequest(new { message = firstError });
+            }
+
+            var result = await _service.DeactivateAsync(localPlanId, dto);
+            if (!result.Success)
+                return result.IsNotFound
+                    ? NotFound(new { message = result.Error })
+                    : BadRequest(new { message = result.Error });
+
+            return Ok(new { message = result.Data!.Message, data = result.Data });
+        }
+
     }
 }
