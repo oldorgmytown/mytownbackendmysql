@@ -385,11 +385,11 @@ public async Task<Payments> AddRazorpayPaymentAsync(
 
                         string storeAddressForLeg1 = await _paymentRepo.GetStoreAddressAsync(storeOrder.StoreId);
 
-                        foreach (var leg in legs)
+                        foreach (var leg in legs.Where(l => l.LegType == "Local"))
                         {
                             requests.Add(new P2PLegRequestInfoDto
                             {
-                                PlanId = leg.TransporterPlanId,
+                                PlanId = leg.TransporterPlanId ?? 0,
                                 TransporterRegId = leg.TransporterRegId,
                                 PickupLocation = leg.LegNumber == 1 ? storeAddressForLeg1 : HubText(leg.FromPin),
                                 DropoffLocation = leg.IsFinalLeg ? shipping.DeliveryAddress : HubText(leg.ToPin),

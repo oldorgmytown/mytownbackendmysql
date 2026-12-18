@@ -86,5 +86,6 @@ namespace mytown.Services.Interfaces
         Task<AdminSenderOrderDetailDto?> GetAdminSenderOrderDetailAsync(int senderOrderId);
 
         Task<List<AdminServiceEnquiryDto>> GetAllServiceEnquiriesAsync();
+        Task<TransporterLocalPlanPageDto> GetLocalPlansAsync(int? transporterRegId, string? planStatus, int page, int pageSize);
     }
 }

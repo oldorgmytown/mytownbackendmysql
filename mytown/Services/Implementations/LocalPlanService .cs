@@ -1,6 +1,7 @@
 ﻿using mytown.DataAccess.Interfaces;
 using mytown.DTOs;
 using mytown.Models;
+using mytown.Models.DTO_s;
 using mytown.Repositories;
 using mytown.Services.Interfaces;
 using System.Globalization;
@@ -17,24 +18,35 @@ namespace mytown.Services
         private const int MaxRadiusKm = 50;
         private const decimal MaxWeightLimitKg = 200m;
 
-        private static readonly Regex PincodeRegex = new(@"^[1-9][0-9]{5}$", RegexOptions.Compiled);
-        //  private static readonly string[] TimeFormats = { "hh:mm tt", "h:mm tt", "hh:mmtt", "HH:mm", "H:mm" };
+        private const int MaxPackagesPerSlot = 2;
+       
+        private const decimal LocalLegCost = 25m;
 
+        private static readonly Regex PincodeRegex = new(@"^[1-9][0-9]{5}$", RegexOptions.Compiled);
         private static readonly string[] TimeFormats =
-{
-    "hh:mm tt", "h:mm tt", "hh:mmtt",          // 09:00 AM
-    "hh:mm:ss tt", "h:mm:ss tt",              // 09:00:00 AM
-    "HH:mm", "H:mm",                          // 18:00
-    "HH:mm:ss", "H:mm:ss"                     // 18:00:00  ← what your frontend sends
-};
+        {
+            "hh:mm tt", "h:mm tt", "hh:mmtt",          // 09:00 AM
+            "hh:mm:ss tt", "h:mm:ss tt",              // 09:00:00 AM
+            "HH:mm", "H:mm",                          // 18:00
+            "HH:mm:ss", "H:mm:ss"                     // 18:00:00
+        };
+
+        // Request statuses that use up a slot place
+        private static readonly string[] ActiveRequestStatuses = { "Pending", "Accepted" };
 
         private readonly ILocalPlanRepository _repo;
+      //  private readonly ILocalPlanRepository _repo;
+        private readonly IEmailService _emailService;
+        private readonly ILogger<LocalPlanService> _logger;
 
-        public LocalPlanService(ILocalPlanRepository repo)
+     
+
+        public LocalPlanService(ILocalPlanRepository repo, IEmailService emailService, ILogger<LocalPlanService> logger)
         {
             _repo = repo;
+            _emailService = emailService;
+            _logger = logger;
         }
-
         // India time; avoids time-zone-id differences between Windows and Linux hosts
         private static DateTime NowIst => DateTime.UtcNow.AddHours(5.5);
         private static DateTime TodayIst => NowIst.Date;
@@ -88,7 +100,7 @@ namespace mytown.Services
         }
 
         // =========================================================
-        // "Submit Delivery Plan": validate everything, save plan + pincodes + slots
+        // CREATE: validate everything, save plan + pincode + slots
         // =========================================================
         public async Task<ServiceResult<LocalPlanResponseDto>> CreateAsync(LocalPlanCreateDto dto)
         {
@@ -96,7 +108,7 @@ namespace mytown.Services
             if (transporter == null)
                 return ServiceResult<LocalPlanResponseDto>.NotFound("Transporter not found.");
 
-            // ---- Pincodes ----
+            // ---- Pincode (one per plan for now) ----
             var pincodes = (dto.Pincodes ?? new List<string>())
                 .Select(p => (p ?? "").Trim())
                 .Where(p => p.Length > 0)
@@ -105,6 +117,9 @@ namespace mytown.Services
 
             if (pincodes.Count == 0)
                 return Fail("Add at least one valid serviceable pincode.");
+
+            if (pincodes.Count > 1)
+                return Fail("Only one serviceable pincode is allowed per plan.");
 
             var badPin = pincodes.FirstOrDefault(p => !PincodeRegex.IsMatch(p));
             if (badPin != null)
@@ -149,6 +164,11 @@ namespace mytown.Services
                 if (await _repo.SlotOverlapsSavedPlanAsync(dto.TransporterRegId, date, from, until))
                     return Fail($"You already have a plan that overlaps {FormatDate(date)}, {FormatTime(from)} – {FormatTime(until)}.");
 
+                // transporter is on a travel plan that day
+                var travelError = await CheckTravelPlanAsync(dto.TransporterRegId, date);
+                if (travelError != null)
+                    return Fail(travelError);
+
                 slots.Add(new TransporterLocalPlanSlot { SlotDate = date, StartTime = from, EndTime = until });
             }
 
@@ -179,7 +199,7 @@ namespace mytown.Services
 
         // =========================================================
         // EDIT AFTER SUBMIT: dates/times + vehicle
-        // dto.Slots is the full list after the edit. Slots that are unchanged keep their row
+        // dto.Slots is the full list after the edit. Unchanged slots keep their row
         // (and SlotId); removed ones are deleted; new/changed ones are added.
         // =========================================================
         public async Task<ServiceResult<LocalPlanResponseDto>> UpdateAsync(int localPlanId, LocalPlanUpdateDto dto)
@@ -234,6 +254,10 @@ namespace mytown.Services
                 if (await _repo.SlotOverlapsSavedPlanAsync(plan.TransporterRegId, date, from, until, plan.LocalPlanId))
                     return Fail($"You already have another plan that overlaps {FormatDate(date)}, {FormatTime(from)} – {FormatTime(until)}.");
 
+                var travelError = await CheckTravelPlanAsync(plan.TransporterRegId, date);
+                if (travelError != null)
+                    return Fail(travelError);
+
                 added.Add(new TransporterLocalPlanSlot { SlotDate = date, StartTime = from, EndTime = until });
             }
 
@@ -274,10 +298,10 @@ namespace mytown.Services
         private static ServiceResult<LocalPlanResponseDto> Fail(string error) =>
             ServiceResult<LocalPlanResponseDto>.Fail(error);
 
-        // null = valid
         private static bool IsPast(DateTime date, TimeSpan until) =>
             date.Date < TodayIst || (date.Date == TodayIst && until <= NowIst.TimeOfDay);
 
+        // null = valid
         private static string? ParseSlot(TimeSlotDto? dto, out DateTime date, out TimeSpan from, out TimeSpan until, bool checkPast = true)
         {
             date = default; from = default; until = default;
@@ -385,6 +409,388 @@ namespace mytown.Services
                 IsActive = p.IsActive,
                 CreatedAt = p.CreatedAt
             };
+        }
+
+        // null = no clash with a travel plan
+        private async Task<string?> CheckTravelPlanAsync(int transporterRegId, DateTime date)
+        {
+            var travel = await _repo.GetTravelPlanOnDateAsync(transporterRegId, date);
+            if (travel == null)
+                return null;
+
+            return $"You have a travel plan from {travel.StartCity} to {travel.DestinationCity} " +
+                   $"({FormatDate(travel.StartDate)} – {FormatDate(travel.ArrivalDate)}), " +
+                   $"so you can't add a local plan on {FormatDate(date)}.";
+        }
+
+
+        public async Task<ServiceResult<LocalPlanRequestResponseDto>> CreateMatchRequestAsync(LocalPlanRequestCreateDto dto)
+        {
+            var pin = (dto.DeliveryPincode ?? "").Trim();
+            if (!PincodeRegex.IsMatch(pin))
+                return ServiceResult<LocalPlanRequestResponseDto>.Fail("Enter a valid 6-digit delivery pincode.");
+
+            if (dto.PackageWeightKg <= 0)
+                return ServiceResult<LocalPlanRequestResponseDto>.Fail("Package weight must be greater than 0.");
+
+            var slot = await _repo.GetSlotWithPlanAsync(dto.SlotId);
+            if (slot == null || slot.LocalPlanId != dto.LocalPlanId || slot.LocalPlan == null)
+                return ServiceResult<LocalPlanRequestResponseDto>.NotFound("Time slot not found for this plan.");
+
+            var plan = slot.LocalPlan;
+
+            if (!plan.IsActive || plan.PlanStatus != "Available")
+                return ServiceResult<LocalPlanRequestResponseDto>.Fail("This plan is no longer available.");
+
+            if (!plan.Pincodes.Any(p => p.Pincode == pin))
+                return ServiceResult<LocalPlanRequestResponseDto>.Fail($"This plan doesn't deliver to {pin}.");
+
+            if (dto.PackageWeightKg > plan.MaxWeightKg)
+                return ServiceResult<LocalPlanRequestResponseDto>.Fail($"The package is heavier than this plan's limit of {plan.MaxWeightKg:0.##} kg.");
+
+            if (IsPast(slot.SlotDate, slot.EndTime))
+                return ServiceResult<LocalPlanRequestResponseDto>.Fail("This time slot has already ended. Pick another match.");
+
+            if (await _repo.HasActiveRequestForStoreOrderAsync(dto.StoreOrderId, ActiveRequestStatuses))
+                return ServiceResult<LocalPlanRequestResponseDto>.Fail("This store order already has an active request.");
+
+            var request = new TransporterLocalPlanRequest
+            {
+                LocalPlanId = plan.LocalPlanId,
+                SlotId = slot.SlotId,
+                TransporterRegId = plan.TransporterRegId,
+                StoreOrderId = dto.StoreOrderId,
+               // PackageId = dto.PackageId,
+                HubId = dto.HubId,
+                DeliveryPincode = pin,
+                PackageWeightKg = dto.PackageWeightKg,
+                PackageSize = string.IsNullOrWhiteSpace(dto.PackageSize) ? null : dto.PackageSize.Trim(),
+                Status = "Pending",
+                CreatedAt = DateTime.UtcNow
+            };
+
+            var saved = await _repo.AddRequestIfSlotFreeAsync(request, MaxPackagesPerSlot, ActiveRequestStatuses);
+            if (!saved)
+                return ServiceResult<LocalPlanRequestResponseDto>.Fail($"This time slot already has {MaxPackagesPerSlot} packages. Pick another match.");
+
+            return ServiceResult<LocalPlanRequestResponseDto>.Ok(new LocalPlanRequestResponseDto
+            {
+                RequestId = request.RequestId,
+                LocalPlanId = request.LocalPlanId,
+                SlotId = request.SlotId,
+                TransporterRegId = request.TransporterRegId,
+                TransporterName = plan.TransporterRegister?.TransporterName ?? "",
+                StoreOrderId = request.StoreOrderId ?? 0,
+               // PackageId = request.PackageId,
+                HubId = request.HubId,
+                DeliveryPincode = request.DeliveryPincode,
+                PackageWeightKg = request.PackageWeightKg,
+                PackageSize = request.PackageSize,
+                SlotDisplay = $"{FormatDate(slot.SlotDate)} {FormatTime(slot.StartTime)} – {FormatTime(slot.EndTime)}",
+                Status = request.Status,
+                CreatedAt = request.CreatedAt
+            });
+        }
+
+        // ILocalPlanService: Task<ServiceResult<LocalPlanRequestResponseDto>?> AutoMatchAfterVerificationAsync(int storeOrderId, int hubId, int stage);
+
+        public async Task<ServiceResult<LocalPlanRequestResponseDto>?> AutoMatchAfterVerificationAsync(
+            int storeOrderId, int hubId, int stage)
+        {
+            var legs = await _repo.GetLegsForStoreOrderAsync(storeOrderId);
+            var last = legs.Where(l => l.LegType != "Local").OrderBy(l => l.LegNumber).LastOrDefault();
+
+            // only when this verification was at the LAST hub of an order that ends at a hub
+            if (last == null || last.IsFinalLeg || last.LegNumber != stage)
+                return null;
+
+            return await CheckLocalDeliveryAsync(storeOrderId, hubId);
+        }
+
+        public async Task<ServiceResult<LocalPlanRequestResponseDto>> CheckLocalDeliveryAsync(int storeOrderId, int hubId)
+        {
+            // ---- 1. the order must be at its LAST hub, verified ----
+            var legs = await _repo.GetLegsForStoreOrderAsync(storeOrderId);
+            var travelLegs = legs.Where(l => l.LegType != "Local").OrderBy(l => l.LegNumber).ToList();
+
+            if (travelLegs.Count == 0)
+                return ServiceResult<LocalPlanRequestResponseDto>.NotFound("No transport legs found for this order.");
+
+            var last = travelLegs.Last();
+
+            if (last.IsFinalLeg)
+                return FailRequest("This order is delivered by its transporter directly. Local delivery does not apply.");
+
+            if (last.LegStatus != "Delivered")
+                return FailRequest("The package has not reached the last hub yet.");
+
+            var hubPin = (await _repo.GetHubPinAsync(hubId))?.Trim();
+            if (string.IsNullOrWhiteSpace(hubPin) || hubPin != last.ToPin.Trim())
+                return FailRequest("This package is not at your hub.");
+
+            var hubStatus = await _repo.GetHubStatusForStageAsync(storeOrderId, last.LegNumber);
+            if (hubStatus != "Package Reached Hub")
+                return FailRequest("Verify the package at your hub first.");
+
+            // ---- 2. already matched? return it (pressing the button again is safe, and sends no email) ----
+            var existing = await _repo.GetActiveRequestForStoreOrderAsync(storeOrderId, ActiveRequestStatuses);
+            if (existing != null && existing.Slot != null)
+                return ServiceResult<LocalPlanRequestResponseDto>.Ok(
+                    ToRequestResponse(existing, existing.Slot, existing.TransporterRegister?.TransporterName ?? ""));
+
+            // ---- 3. package details ----
+            var pin = last.ToPin.Trim();
+            var weight = await _repo.GetStoreOrderWeightAsync(storeOrderId);
+            if (weight <= 0)
+                return FailRequest("Package weight is not available for this order.");
+
+            // ---- 4. find the earliest match and try to take it ----
+            var matches = await _repo.FindMatchesAsync(
+                pin, weight, TodayIst, NowIst.TimeOfDay, MaxPackagesPerSlot, ActiveRequestStatuses, take: 5);
+
+            if (matches.Count == 0)
+                return FailRequest("No local plan is available yet. Please check again after some time.");
+
+            foreach (var m in matches)
+            {
+                var request = new TransporterLocalPlanRequest
+                {
+                    LocalPlanId = m.LocalPlanId,
+                    SlotId = m.SlotId,
+                    TransporterRegId = m.TransporterRegId,
+                    StoreOrderId = storeOrderId,
+                    HubId = hubId,
+                    DeliveryPincode = pin,
+                    PackageWeightKg = weight,
+                    PackageSize = null,
+                    Status = "Pending",
+                    CreatedAt = DateTime.UtcNow
+                };
+
+                var leg = new OrderTransportLeg
+                {
+                    ShippingDetailId = last.ShippingDetailId,
+                    OrderId = last.OrderId,
+                    StoreOrderId = storeOrderId,
+                    LegNumber = last.LegNumber + 1,
+                    IsFinalLeg = true,
+                    LegType = "Local",
+                    TransporterPlanId = null,
+                    TransporterRegId = m.TransporterRegId,
+                    LocalPlanId = m.LocalPlanId,
+                    LocalSlotId = m.SlotId,
+                    FromPin = pin,
+                    ToPin = pin,
+                    PlannedStart = m.SlotDate.Date.Add(m.StartTime),
+                    PlannedArrival = m.SlotDate.Date.Add(m.EndTime),
+                    LegStatus = "Assigned",
+                    HubStatus = "New order",
+                    LegCost = LocalLegCost
+                };
+
+                bool saved;
+                try
+                {
+                    saved = await _repo.AddRequestAndLegIfSlotFreeAsync(request, leg, MaxPackagesPerSlot, ActiveRequestStatuses);
+                }
+                catch (Microsoft.EntityFrameworkCore.DbUpdateException)
+                {
+                    // another press of the button created the leg first: return that one
+                    var again = await _repo.GetActiveRequestForStoreOrderAsync(storeOrderId, ActiveRequestStatuses);
+                    if (again != null && again.Slot != null)
+                        return ServiceResult<LocalPlanRequestResponseDto>.Ok(
+                            ToRequestResponse(again, again.Slot, again.TransporterRegister?.TransporterName ?? ""));
+                    throw;
+                }
+
+                if (!saved)
+                    continue;   // that slot just filled up: try the next match
+
+                var slotForResponse = new TransporterLocalPlanSlot
+                {
+                    SlotId = m.SlotId,
+                    SlotDate = m.SlotDate,
+                    StartTime = m.StartTime,
+                    EndTime = m.EndTime
+                };
+
+                var response = ToRequestResponse(request, slotForResponse, m.TransporterName);
+               // response.IsNewMatch = true;
+
+                // the match is saved; the email must never undo it
+                bool emailed = await NotifyLocalTransporterAsync(hubId, storeOrderId, m.TransporterRegId, weight);
+               // response.EmailStatus = emailed ? "Sent" : "Not sent";
+
+                return ServiceResult<LocalPlanRequestResponseDto>.Ok(response);
+            }
+
+            return FailRequest("No local plan is available yet. Please check again after some time.");
+        }
+        private static ServiceResult<LocalPlanRequestResponseDto> FailRequest(string error) =>
+    ServiceResult<LocalPlanRequestResponseDto>.Fail(error);
+        private static LocalPlanRequestResponseDto ToRequestResponse(
+            TransporterLocalPlanRequest r, TransporterLocalPlanSlot slot, string transporterName) => new()
+            {
+                RequestId = r.RequestId,
+                LocalPlanId = r.LocalPlanId,
+                SlotId = r.SlotId,
+                TransporterRegId = r.TransporterRegId,
+                TransporterName = transporterName,
+                StoreOrderId = r.StoreOrderId ?? 0,
+                HubId = r.HubId,
+                DeliveryPincode = r.DeliveryPincode,
+                PackageWeightKg = r.PackageWeightKg,
+                PackageSize = r.PackageSize,
+                SlotDisplay = $"{FormatDate(slot.SlotDate)} {FormatTime(slot.StartTime)} – {FormatTime(slot.EndTime)}",
+                Status = r.Status,
+                CreatedAt = r.CreatedAt
+            };
+
+        // "Package Ready for Pickup at Hub" email + in-app notification for the local transporter.
+        // Returns true when the email was sent. Never throws.
+        private async Task<bool> NotifyLocalTransporterAsync(int hubId, int storeOrderId, int transporterRegId, decimal weightKg)
+        {
+            try
+            {
+                var contact = await _repo.GetTransporterContactAsync(transporterRegId);
+                var hub = await _repo.GetHubLoginInfoAsync(hubId);
+
+                if (contact == null || string.IsNullOrWhiteSpace(contact.Email) || hub == null)
+                {
+                    _logger.LogWarning("Local match: email not sent for store order {Id}. Transporter or hub details missing.", storeOrderId);
+                    return false;
+                }
+
+                await _emailService.SendTransporterHubEmailAsync(
+                    contact.Email,
+                    string.IsNullOrWhiteSpace(contact.Name) ? "Transporter" : contact.Name,
+                    $"{weightKg:0.##} kg",
+                    hub);
+
+                try
+                {
+                    await _repo.AddTransporterNotificationAsync(new TransporterDBNotifications
+                    {
+                        TransporterRegId = transporterRegId,
+                        Title = "Package Ready at Hub",
+                        Message = $"Order #{storeOrderId} package is at {hub.HubName} and is ready for local delivery pickup."
+                    });
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Local match: email sent but notification failed for transporter {Id}", transporterRegId);
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Local match: failed to email transporter {Id} for store order {StoreOrderId}", transporterRegId, storeOrderId);
+                return false;
+            }
+        }
+
+        public async Task<List<LocalDeliveryItemDto>> GetLocalDeliveriesAsync(int transporterRegId)
+        {
+            var rows = await _repo.GetLocalDeliveriesAsync(transporterRegId);
+
+            return rows.Select(r => new LocalDeliveryItemDto
+            {
+                LocalRequestId = r.LocalRequestId,
+                StoreOrderId = r.StoreOrderId,
+                Status = r.LegStatus,
+                HandedOverByHub = r.HubStatus == "Handed over",
+                SlotDisplay = $"{FormatDate(r.SlotDate)} {FormatTime(r.StartTime)} – {FormatTime(r.EndTime)}",
+                PackageWeightKg = r.PackageWeightKg,
+                DeliveryPincode = r.DeliveryPincode,
+                DeliveryAddress = r.DeliveryAddress ?? "",
+                PickupHubName = r.HubName ?? "",
+                PickupHubAddress = string.Join(", ",
+                    new[] { r.HubAddressLine, r.HubTown, r.HubCity, r.HubPin }.Where(x => !string.IsNullOrWhiteSpace(x))),
+                LegCost = r.LegCost,
+                IsPaid = r.IsPaid
+            }).ToList();
+        }
+
+        public async Task<ServiceResult<LocalDeliveryUpdateResultDto>> UpdateLocalDeliveryStatusAsync(LocalDeliveryStatusDto dto)
+        {
+            var allowed = new[] { "PickedUp", "InTransit", "Delivered" };
+            if (!allowed.Contains(dto.NewStatus))
+                return ServiceResult<LocalDeliveryUpdateResultDto>.Fail("Status must be PickedUp, InTransit or Delivered.");
+
+            var leg = await _repo.GetLocalLegForUpdateAsync(dto.LocalRequestId, dto.TransporterRegId);
+            if (leg == null)
+                return ServiceResult<LocalDeliveryUpdateResultDto>.NotFound("Local delivery not found.");
+
+            // forward-only
+            var next = new Dictionary<string, string>
+    {
+        { "Assigned", "PickedUp" },
+        { "PickedUp", "InTransit" },
+        { "InTransit", "Delivered" }
+    };
+
+            if (!next.TryGetValue(leg.LegStatus, out var expected) || expected != dto.NewStatus)
+                return ServiceResult<LocalDeliveryUpdateResultDto>.Fail(
+                    "Status update failed. Allowed flow: Assigned → PickedUp → InTransit → Delivered.");
+
+            // the hub must have handed the package over first (hub status is saved on this local leg)
+            if (dto.NewStatus == "PickedUp" && leg.HubStatus != "Handed over")
+                return ServiceResult<LocalDeliveryUpdateResultDto>.Fail("The hub has not handed over the package yet.");
+
+            var shipping = await _repo.GetShippingForUpdateAsync(leg.ShippingDetailId);
+
+            leg.LegStatus = dto.NewStatus;
+
+            bool isFinal = dto.NewStatus == "Delivered" && leg.IsFinalLeg;
+
+            if (dto.NewStatus == "Delivered")
+            {
+                leg.DeliveredAt = DateTime.UtcNow;
+
+                // the local leg is the final delivery: only now is shipping_details updated
+                if (shipping != null && leg.IsFinalLeg)
+                {
+                    shipping.ShippingStatus = "Delivered";
+                    shipping.DeliveredDate = DateTime.UtcNow;
+                }
+            }
+
+            // notifications (saved in the same SaveChanges)
+            ShopperDBNotifications? shopperNote = null;
+            var shopperInfo = await _repo.GetOrderShopperInfoAsync(leg.OrderId);
+            if (shopperInfo != null && !shopperInfo.IsGuestOrder && shopperInfo.ShopperRegId.HasValue)
+            {
+                shopperNote = new ShopperDBNotifications
+                {
+                    ShopperRegId = shopperInfo.ShopperRegId.Value,
+                    Title = "Delivery Update",
+                    Message = dto.NewStatus == "Delivered"
+                        ? $"Your order #{leg.StoreOrderId} has been delivered."
+                        : $"Your order #{leg.StoreOrderId} is now: {dto.NewStatus}.",
+                    IsRead = false,
+                    CreatedDate = DateTime.UtcNow
+                };
+            }
+
+            var transporterNote = new TransporterDBNotifications
+            {
+                TransporterRegId = dto.TransporterRegId,
+                Title = "Delivery Status Updated",
+                Message = $"Local delivery for order #{leg.StoreOrderId} changed to {dto.NewStatus}.",
+                IsRead = false,
+                CreatedDate = DateTime.UtcNow
+            };
+
+            _repo.QueueNotifications(shopperNote, transporterNote);
+            await _repo.SaveChangesAsync();
+
+            return ServiceResult<LocalDeliveryUpdateResultDto>.Ok(new LocalDeliveryUpdateResultDto
+            {
+                StoreOrderId = leg.StoreOrderId,
+                Status = leg.LegStatus,
+                IsFinalDelivery = isFinal
+            });
         }
     }
 }

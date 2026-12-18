@@ -27,5 +27,9 @@
         public int LegNumber { get; set; }          // 0 = origin hub, 1 or 2 = hub after that leg
         public string? LegStatus { get; set; }      // status of the transporter delivering to this hub (null for origin hub)
 
+        public string? LocalDeliveryStatus { get; set; }
+        //     null                          = nothing to do
+        //     "Waiting for local delivery"  = package verified at the last hub, no local transporter matched yet
+
     }
 }

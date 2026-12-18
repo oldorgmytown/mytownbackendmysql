@@ -1331,7 +1331,8 @@ namespace mytown.DataAccess.Repositories
                 OrderId = shipping.OrderId,
                 StoreOrderId = shipping.StoreOrderId,
                 LegNumber = i + 1,
-                IsFinalLeg = i == chain.Count - 1,
+                //IsFinalLeg = i == chain.Count - 1,
+                IsFinalLeg = false,     // every long-distance leg ends at a hub; the local leg (added later) is the final one
                 TransporterPlanId = plan.PlanId,
                 TransporterRegId = plan.TransporterRegId,
                 FromPin = plan.StartLocationPin,

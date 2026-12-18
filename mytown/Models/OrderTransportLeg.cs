@@ -1,4 +1,5 @@
-﻿using System.ComponentModel.DataAnnotations;
+﻿using Serilog;
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace mytown.Models
@@ -33,11 +34,12 @@ namespace mytown.Models
         public int LegNumber { get; set; }              // 1, 2, 3
 
         [Column("is_final_leg")]
-        public bool IsFinalLeg { get; set; }            // true only for the leg that delivers to the shopper
+        public bool IsFinalLeg { get; set; }           // true only for the LOCAL leg that delivers to the shopper
 
         [Required]
+        // null for a LOCAL leg (it has no travel plan)
         [Column("transporter_plan_id")]
-        public int TransporterPlanId { get; set; }
+        public int? TransporterPlanId { get; set; }
 
         [Required]
         [Column("transporter_reg_id")]
@@ -75,5 +77,19 @@ namespace mytown.Models
 
         [Column("paid_at")]
         public DateTime? PaidAt { get; set; }
+
+        // "Travel" (long-distance leg) or "Local" (hub to the shopper's door)
+        [Column("leg_type", TypeName = "varchar(20)")]
+        public string LegType { get; set; } = "Local";
+
+        // only for LOCAL legs
+        [Column("local_plan_id")]
+        public int? LocalPlanId { get; set; }
+
+        [Column("local_slot_id")]
+        public int? LocalSlotId { get; set; }
+
+        [Column("local_request_id")]
+        public int? LocalRequestId { get; set; }
     }
 }
