@@ -322,19 +322,67 @@ namespace mytown.DataAccess.Repositories
         public async Task<EnquiryNotificationInfo?> GetEnquiryNotificationInfoAsync(
     ServiceEnquiry enquiry)
         {
-            // TODO: Fetch business email and name using enquiry.BusRegId.
-            // TODO: Fetch shopper name and phone using enquiry.ShopperRegId.
-            // TODO: Fetch selected address using enquiry.ShopperAddressId,
-            //       otherwise fetch the shopper's default address.
+            var info = new EnquiryNotificationInfo();
 
-            return new EnquiryNotificationInfo
+            // 1) business email + name (same for shoppers and guests)
+            var biz = await _context.BusinessRegisters.AsNoTracking()
+                .FirstOrDefaultAsync(b => b.BusRegId == enquiry.BusRegId);
+
+            if (biz != null)
             {
-                BusinessEmail = null,
-                BusinessName = null,
-                ShopperName = null,
-                ShopperPhone = null,
-                ShopperAddress = null
-            };
+                info.BusinessEmail = biz.BusEmail;
+                info.BusinessName = biz.BusinessName;
+            }
+
+            // 2) customer details
+            if (enquiry.IsGuestEnquiry && enquiry.GuestRegId != null)
+            {
+                // guest
+                var g = await _context.GuestRegisters.AsNoTracking()
+                    .FirstOrDefaultAsync(x => x.GuestRegId == enquiry.GuestRegId);
+
+                if (g != null)
+                {
+                    info.ShopperName = g.Username;
+                    info.ShopperPhone = g.PhoneNumber;
+                    info.ShopperAddress =
+                        $"{g.Address}, {g.Town}, {g.City}, {g.State} - {g.PostalCode}";
+                }
+            }
+            else if (enquiry.ShopperRegId != null)
+            {
+                // registered shopper (default address from shopper_registers)
+                var s = await _context.ShopperRegisters.AsNoTracking()
+                    .FirstOrDefaultAsync(x => x.ShopperRegId == enquiry.ShopperRegId);
+
+                if (s != null)
+                {
+                    info.ShopperName = s.Username;
+                    info.ShopperPhone = s.PhoneNumber;
+                    info.ShopperAddress =
+                        $"{s.Address}, {s.Town}, {s.City}, {s.State} - {s.PostalCode}";
+                }
+
+                // shopper picked a different address in the form -> use it
+                if (enquiry.ShopperAddressId != null)
+                {
+                    var a = await _context.ShopperAlternateAddresses.AsNoTracking()
+                        .FirstOrDefaultAsync(x =>
+                            x.AltAddressId == enquiry.ShopperAddressId &&
+                            x.ShopperRegId == enquiry.ShopperRegId &&
+                            !x.IsDeleted);
+
+                    if (a != null)
+                    {
+                        info.ShopperName = a.AltName;
+                        info.ShopperPhone = a.AltPhoneNumber;
+                        info.ShopperAddress =
+                            $"{a.AltAddress}, {a.AltTown}, {a.AltCity}, {a.AltState} - {a.AltPostalCode}";
+                    }
+                }
+            }
+
+            return info;
         }
 
         public async Task<List<BusinessServiceEnquiryListDto>> GetBusinessServiceEnquiriesAsync(int busRegId)
@@ -450,6 +498,7 @@ namespace mytown.DataAccess.Repositories
 
         public async Task<ShopperContactDto?> GetShopperContactAsync(ServiceEnquiry enquiry)
         {
+            // guest
             if (enquiry.IsGuestEnquiry && enquiry.GuestRegId != null)
             {
                 return await _context.GuestRegisters.AsNoTracking()
@@ -458,15 +507,30 @@ namespace mytown.DataAccess.Repositories
                     {
                         Name = g.Username,
                         Email = g.Email,
-                        //Phone = g.PhoneNumber,
-                        //Address = g.Address
+                        Phone = g.PhoneNumber,
+                        Address = g.Address
                     })
                     .FirstOrDefaultAsync();
             }
 
-            // TODO: registered shopper -> ShopperRegister table (name, email, phone)
+            // registered shopper
+            if (enquiry.ShopperRegId != null)
+            {
+                return await _context.ShopperRegisters.AsNoTracking()
+                    .Where(s => s.ShopperRegId == enquiry.ShopperRegId)
+                    .Select(s => new ShopperContactDto
+                    {
+                        Name = s.Username,
+                        Email = s.Email,
+                        Phone = s.PhoneNumber,
+                        Address = s.Address
+                    })
+                    .FirstOrDefaultAsync();
+            }
+
             return null;
         }
+
 
     }
 }
