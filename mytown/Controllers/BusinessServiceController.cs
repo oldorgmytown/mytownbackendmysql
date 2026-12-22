@@ -227,5 +227,22 @@ namespace mytown.Controllers
             };
         }
 
+        // PUT api/businessservices/complete-service-enquiry
+        [HttpPut("complete-service-enquiry")]
+        public async Task<IActionResult> CompleteServiceEnquiry([FromBody] CompleteServiceEnquiryDto dto)
+        {
+            var result = await _service.CompleteServiceEnquiryAsync(dto);
+
+            if (result.Success)
+                return Ok(new { message = result.Message, enquiryId = result.EnquiryId });
+
+            return result.Error switch
+            {
+                EnquiryError.NotFound => NotFound(new { message = result.Message }),
+                EnquiryError.Conflict => Conflict(new { message = result.Message }),
+                _ => BadRequest(new { message = result.Message })
+            };
+        }
+
     }
 }

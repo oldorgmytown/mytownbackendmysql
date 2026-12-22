@@ -110,7 +110,8 @@ namespace mytown.DataAccess.Repositories
                             ServiceName = item.ServiceName,
                             ServiceTypeDescription = item.ServiceTypeDescription,
                             InspectionFee = item.InspectionFee,
-                            StartingPrice = item.StartingPrice,
+                            StartingPrice = item.StartingPrice,                            
+                            PriceText = item.PriceText,
                             EstimatedDuration = item.EstimatedDuration,
                             ServiceTypeImage = item.ServiceTypeImage
                         };
@@ -191,6 +192,7 @@ namespace mytown.DataAccess.Repositories
                     ServiceTypeDescription = x.ServiceTypeDescription,
                     InspectionFee = x.InspectionFee,
                     StartingPrice = x.StartingPrice,
+                    PriceText = x.PriceText,
                     EstimatedDuration = x.EstimatedDuration,
                     ServiceTypeImage = x?.ServiceTypeImage ?? string.Empty
                 }).ToList()
@@ -249,6 +251,7 @@ namespace mytown.DataAccess.Repositories
             service.ServiceTypeDescription = dto.ServiceTypeDescription;
             service.InspectionFee = dto.InspectionFee;
             service.StartingPrice = dto.StartingPrice;
+            service.PriceText = dto.PriceText;
             service.EstimatedDuration = dto.EstimatedDuration;
             service.ServiceTypeImage = dto.ServiceTypeImage;
 
@@ -316,6 +319,11 @@ namespace mytown.DataAccess.Repositories
         public async Task AddServiceEnquiryAsync(ServiceEnquiry enquiry)
         {
             await _context.ServiceEnquiries.AddAsync(enquiry);
+            await _context.SaveChangesAsync();
+        }
+        public async Task SaveEnquiryAsync(ServiceEnquiry enquiry)
+        {
+            // the enquiry was loaded by GetEnquiryByIdAsync, so EF is already tracking it
             await _context.SaveChangesAsync();
         }
 
@@ -425,6 +433,7 @@ namespace mytown.DataAccess.Repositories
                     CustomerName = "",
                     CustomerAddress = null,
                     Status = x.Status,
+                    ProviderResponse = x.ProviderResponse,   // <- new
                     CreatedDate = x.CreatedDate
                 })
                 .ToListAsync();
@@ -439,7 +448,7 @@ namespace mytown.DataAccess.Repositories
                 query = query.Where(x => x.BusRegId == busRegId.Value);
 
             if (shopperRegId.HasValue)
-                query = query.Where(x => x.ShopperRegId == shopperRegId.Value);
+                query = query.Where(x => x.ShopperRegId == shopperRegId.Value); 
 
             return await query
                 .OrderByDescending(x => x.CreatedDate)
@@ -457,6 +466,7 @@ namespace mytown.DataAccess.Repositories
                     CustomerName = "",
                     CustomerAddress = null,
                     Status = x.Status,
+                    ProviderResponse = x.ProviderResponse,
                     CreatedDate = x.CreatedDate
                 })
                 .ToListAsync();
