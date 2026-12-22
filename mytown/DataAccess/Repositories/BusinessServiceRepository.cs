@@ -318,6 +318,11 @@ namespace mytown.DataAccess.Repositories
             await _context.ServiceEnquiries.AddAsync(enquiry);
             await _context.SaveChangesAsync();
         }
+        public async Task SaveEnquiryAsync(ServiceEnquiry enquiry)
+        {
+            // the enquiry was loaded by GetEnquiryByIdAsync, so EF is already tracking it
+            await _context.SaveChangesAsync();
+        }
 
         public async Task<EnquiryNotificationInfo?> GetEnquiryNotificationInfoAsync(
     ServiceEnquiry enquiry)
@@ -425,6 +430,7 @@ namespace mytown.DataAccess.Repositories
                     CustomerName = "",
                     CustomerAddress = null,
                     Status = x.Status,
+                    ProviderResponse = x.ProviderResponse,   // <- new
                     CreatedDate = x.CreatedDate
                 })
                 .ToListAsync();
@@ -457,6 +463,7 @@ namespace mytown.DataAccess.Repositories
                     CustomerName = "",
                     CustomerAddress = null,
                     Status = x.Status,
+                    ProviderResponse = x.ProviderResponse,
                     CreatedDate = x.CreatedDate
                 })
                 .ToListAsync();

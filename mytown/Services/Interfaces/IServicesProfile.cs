@@ -43,6 +43,8 @@ namespace mytown.Services.Interfaces
 
         Task<EnquiryResult> RespondToServiceEnquiryAsync(RespondServiceEnquiryDto dto);
 
+        Task<EnquiryResult> CompleteServiceEnquiryAsync(CompleteServiceEnquiryDto dto);
+
 
     }
 }
