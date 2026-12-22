@@ -88,21 +88,33 @@ namespace mytown.DataAccess.Repositories
 
                 // SERVICES
                 // SERVICES
+                // SERVICES
                 var existingServices = await _context.Service
                     .Where(x => x.BusRegId == dto.BusRegId)
                     .ToListAsync();
 
-                if (existingServices.Any())
-                {
-                    _context.Service.RemoveRange(existingServices);
-                    await _context.SaveChangesAsync();
-                }
+                 var incoming = dto.Services ?? new List<CreateServiceDto>();
 
-                if (dto.Services != null && dto.Services.Any())
+                // 1. Update existing or add new
+                foreach (var item in incoming)
                 {
-                    foreach (var item in dto.Services)
+                    var existing = existingServices
+                        .FirstOrDefault(x => x.ServSubcatId == item.ServSubcatId);
+
+                    if (existing != null)
                     {
-                        var newService = new Service
+                        existing.BusServId = dto.BusServId;
+                        existing.ServiceName = item.ServiceName;
+                        existing.ServiceTypeDescription = item.ServiceTypeDescription;
+                        existing.InspectionFee = item.InspectionFee;
+                        existing.StartingPrice = item.StartingPrice;
+                        existing.PriceText = item.PriceText;
+                        existing.EstimatedDuration = item.EstimatedDuration;
+                        existing.ServiceTypeImage = item.ServiceTypeImage;
+                    }
+                    else
+                    {
+                        _context.Service.Add(new Service
                         {
                             BusRegId = dto.BusRegId,
                             BusServId = dto.BusServId,
@@ -110,17 +122,31 @@ namespace mytown.DataAccess.Repositories
                             ServiceName = item.ServiceName,
                             ServiceTypeDescription = item.ServiceTypeDescription,
                             InspectionFee = item.InspectionFee,
-                            StartingPrice = item.StartingPrice,                            
+                            StartingPrice = item.StartingPrice,
                             PriceText = item.PriceText,
                             EstimatedDuration = item.EstimatedDuration,
                             ServiceTypeImage = item.ServiceTypeImage
-                        };
-
-                        _context.Service.Add(newService);
+                        });
                     }
-
-                    await _context.SaveChangesAsync();
                 }
+
+                // 2. Delete removed services only if they have no enquiries
+                var incomingSubcatIds = incoming.Select(x => x.ServSubcatId).ToList();
+
+                var removedServices = existingServices
+                    .Where(x => !incomingSubcatIds.Contains(x.ServSubcatId))
+                    .ToList();
+
+                foreach (var removed in removedServices)
+                {
+                    bool hasEnquiries = await _context.ServiceEnquiries
+                        .AnyAsync(e => e.ServiceId == removed.ServiceId);
+
+                    if (!hasEnquiries)
+                        _context.Service.Remove(removed);
+                }
+
+                await _context.SaveChangesAsync();
 
                 await transaction.CommitAsync();
 
