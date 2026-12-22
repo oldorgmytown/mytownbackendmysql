@@ -24,13 +24,14 @@ namespace mytown.Services.Implementations
         private readonly IConfiguration _configuration;
         private readonly ILogger<CourierService> _logger;
         private readonly HttpClient _httpClient;
+        private readonly ILocalPlanRepository _localRepo;
 
         public CourierServiceHandler(
             ICourierServiceRepository repo,
             IEmailService emailService,
             IVerificationLinkBuildercourier verificationLinkBuilder,
             IConfiguration configuration,
-            ILogger<CourierService> logger, HttpClient httpClient)
+            ILogger<CourierService> logger, HttpClient httpClient, ILocalPlanRepository localRepo)
         {
             _repo = repo;
             _emailService = emailService;
@@ -38,9 +39,10 @@ namespace mytown.Services.Implementations
             _configuration = configuration;
             _logger = logger;
             _httpClient = httpClient;
+            _localRepo = localRepo;
         }
 
-        private readonly ILocalPlanRepository _localRepo;       // add to the constructor too
+          // add to the constructor too
 
         private const decimal LocalDeliveryCharge = 25m;
         private const int LocalMaxPackagesPerSlot = 2;
