@@ -7,6 +7,7 @@
 
     public decimal? StartingPrice { get; set; }
 
+    public string? PriceText { get; set; }
     public string? EstimatedDuration { get; set; }
 
     public string? ServiceTypeImage { get; set; }

@@ -3649,6 +3649,11 @@ namespace mytown.Migrations
                         .HasColumnType("decimal(65,30)")
                         .HasColumnName("inspection_fee");
 
+                    b.Property<string>("PriceText")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("price_text");
+
                     b.Property<int>("ServSubcatId")
                         .HasColumnType("int")
                         .HasColumnName("serv_subcat_id");
