@@ -19,10 +19,11 @@ namespace mytown.DataAccess.Repositories
         private const int LocalMaxPackagesPerSlot = 2;
         private static readonly string[] LocalActiveStatuses = { "Pending", "Assigned" };
 
-        public OrderRepository(AppDbContext context, IEmailService emailService)
+        public OrderRepository(AppDbContext context, IEmailService emailService, ILocalPlanRepository localRepo)
         {
             _context = context;
             _emailService = emailService;
+            _localRepo = localRepo;
         }
 
         //        public async Task<int> CreateOrderAsync(CreateOrderRequestddto request)
