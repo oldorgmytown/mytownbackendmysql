@@ -391,14 +391,19 @@ return created;
 
                 if (matchingTransporter != null)
                 {
-                    decimal basePrice = cheapestSurface?.Cost
-                        ?? fastestAir?.Cost
-                        ?? 333m;
+                    if (!matchingTransporter.IsLocalDelivery)
+                    {
+                        decimal basePrice = cheapestSurface?.Cost
+                            ?? fastestAir?.Cost
+                            ?? 333m;
 
-                    decimal p2pCost = Math.Round(basePrice * 0.50m, 2);
-                    p2pCost = Math.Max(p2pCost, 50m);
+                        decimal p2pCost = Math.Round(basePrice * 0.50m, 2);
+                        p2pCost = Math.Max(p2pCost, 50m);
 
-                    matchingTransporter.Cost = p2pCost;
+                        matchingTransporter.Cost = p2pCost + LocalDeliveryCharge;   // intercity: +Rs 25 for the local delivery
+                    }
+                    // local delivery: keep the Rs 25 set by the matching
+
                     matchingTransporter.ShippingMode = "P2P";
 
                     selectedCouriers.Add(matchingTransporter);
