@@ -2015,5 +2015,50 @@ GetCourierRegistersPaginatedAsync(int page, int pageSize, string? search)
                 })
                 .ToListAsync();
         }
+
+        public async Task<(List<TransporterLocalPlanDto> Items, int Total)> GetLocalPlansAsync(
+    int? transporterRegId, string? planStatus, int page, int pageSize, string[] activeRequestStatuses)
+        {
+            var query = _context.TransporterLocalPlans.AsNoTracking().AsQueryable();
+
+            if (transporterRegId.HasValue)
+                query = query.Where(p => p.TransporterRegId == transporterRegId.Value);
+
+            if (!string.IsNullOrWhiteSpace(planStatus))
+                query = query.Where(p => p.PlanStatus == planStatus);
+
+            var total = await query.CountAsync();
+
+            var items = await (
+                from p in query
+                join t in _context.TransporterRegisters on p.TransporterRegId equals t.TransporterRegId
+                orderby p.CreatedAt descending
+                select new TransporterLocalPlanDto
+                {
+                    LocalPlanId = p.LocalPlanId,
+                    TransporterRegId = p.TransporterRegId,
+                    TransporterName = t.TransporterName,
+                    PlanStatus = p.PlanStatus,
+                    IsActive = p.IsActive,
+                    Pincodes = p.Pincodes.Select(x => x.Pincode).ToList(),
+                    VehicleType = p.VehicleType,
+                    VehicleRegistration = p.VehicleRegistration,
+                    VehicleName = p.VehicleName,
+                    MaxWeightKg = p.MaxWeightKg,
+                    NumberOfPackages = p.NumberOfPackages,
+                    DeliveryRadiusKm = p.DeliveryRadiusKm,
+                    DateCount = p.Slots.Count(),
+                    FirstDate = p.Slots.Min(s => (DateTime?)s.SlotDate),
+                    LastDate = p.Slots.Max(s => (DateTime?)s.SlotDate),
+                    AssignedPackages = _context.TransporterLocalPlanRequests
+                        .Count(r => r.LocalPlanId == p.LocalPlanId && activeRequestStatuses.Contains(r.Status)),
+                    CreatedAt = p.CreatedAt
+                })
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync();
+
+            return (items, total);
+        }
     }
 }

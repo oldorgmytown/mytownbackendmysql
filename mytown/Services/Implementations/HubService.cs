@@ -126,8 +126,11 @@ namespace mytown.Services.Implementations
             var contact = await _hubRepo.GetTransporterContactAsync(nextLeg.TransporterRegId);
             if (contact == null)
                 throw new InvalidOperationException("Transporter not found.");
+            contact.IsLocalLeg = nextLeg.LegType == "Local";
 
             return contact;
         }
+
+
     }
 }

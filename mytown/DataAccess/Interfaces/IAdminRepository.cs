@@ -98,5 +98,8 @@ GetCourierRegistersPaginatedAsync(int page, int pageSize, string? search);
         Task<AdminSenderOrderDetailDto?> GetAdminSenderOrderDetailAsync(int senderOrderId);
 
         Task<List<AdminServiceEnquiryDto>> GetAllServiceEnquiriesAsync();
+
+        Task<(List<TransporterLocalPlanDto> Items, int Total)> GetLocalPlansAsync(
+    int? transporterRegId, string? planStatus, int page, int pageSize, string[] active);
     }
 }

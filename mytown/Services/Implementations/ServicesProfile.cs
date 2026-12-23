@@ -551,6 +551,40 @@ namespace mytown.Services.Implementations
         //    return BuildAvailableSlots(profile, date, blocked, booked.Select(b => b.Time).ToList(), now);
         //}
 
+
+        // mark flow as completed
+
+        public async Task<EnquiryResult> CompleteServiceEnquiryAsync(CompleteServiceEnquiryDto dto)
+        {
+            var enquiry = await _repo.GetEnquiryByIdAsync(dto.EnquiryId);
+            if (enquiry == null || enquiry.BusRegId != dto.BusRegId)
+                return EnquiryResult.Fail(EnquiryError.NotFound, "Enquiry not found.");
+
+            if (enquiry.Status == "Completed")
+                return EnquiryResult.Fail(EnquiryError.Conflict, "This enquiry is already completed.");
+
+            // only accepted enquiries can be completed (not Pending, Rejected, Cancelled)
+            if (enquiry.Status != "Accepted")
+                return EnquiryResult.Fail(EnquiryError.Conflict,
+                    $"Only accepted enquiries can be completed. Current status: {enquiry.Status}.");
+
+            // the appointment slot must be over
+            var date = (enquiry.ConfirmedDate ?? enquiry.PreferredDate).Date;
+            var slot = enquiry.ConfirmedTimeSlot ?? enquiry.PreferredTimeSlot;
+            var slotEnds = date + slot + TimeSpan.FromMinutes(SlotMinutes);
+
+            if (DateTime.Now < slotEnds)
+                return EnquiryResult.Fail(EnquiryError.BadRequest,
+                    $"The appointment is not over yet. It ends at {slotEnds:dd MMM yyyy hh:mm tt}.");
+
+            enquiry.Status = "Completed";
+            enquiry.UpdatedDate = DateTime.Now;
+
+            await _repo.SaveEnquiryAsync(enquiry);
+
+            return EnquiryResult.Ok(enquiry.EnquiryId, "Enquiry marked as completed.");
+        }
+
     }
 
 

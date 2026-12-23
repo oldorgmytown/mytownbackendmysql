@@ -88,21 +88,33 @@ namespace mytown.DataAccess.Repositories
 
                 // SERVICES
                 // SERVICES
+                // SERVICES
                 var existingServices = await _context.Service
                     .Where(x => x.BusRegId == dto.BusRegId)
                     .ToListAsync();
 
-                if (existingServices.Any())
-                {
-                    _context.Service.RemoveRange(existingServices);
-                    await _context.SaveChangesAsync();
-                }
+                 var incoming = dto.Services ?? new List<CreateServiceDto>();
 
-                if (dto.Services != null && dto.Services.Any())
+                // 1. Update existing or add new
+                foreach (var item in incoming)
                 {
-                    foreach (var item in dto.Services)
+                    var existing = existingServices
+                        .FirstOrDefault(x => x.ServSubcatId == item.ServSubcatId);
+
+                    if (existing != null)
                     {
-                        var newService = new Service
+                        existing.BusServId = dto.BusServId;
+                        existing.ServiceName = item.ServiceName;
+                        existing.ServiceTypeDescription = item.ServiceTypeDescription;
+                        existing.InspectionFee = item.InspectionFee;
+                        existing.StartingPrice = item.StartingPrice;
+                        existing.PriceText = item.PriceText;
+                        existing.EstimatedDuration = item.EstimatedDuration;
+                        existing.ServiceTypeImage = item.ServiceTypeImage;
+                    }
+                    else
+                    {
+                        _context.Service.Add(new Service
                         {
                             BusRegId = dto.BusRegId,
                             BusServId = dto.BusServId,
@@ -111,15 +123,30 @@ namespace mytown.DataAccess.Repositories
                             ServiceTypeDescription = item.ServiceTypeDescription,
                             InspectionFee = item.InspectionFee,
                             StartingPrice = item.StartingPrice,
+                            PriceText = item.PriceText,
                             EstimatedDuration = item.EstimatedDuration,
                             ServiceTypeImage = item.ServiceTypeImage
-                        };
-
-                        _context.Service.Add(newService);
+                        });
                     }
-
-                    await _context.SaveChangesAsync();
                 }
+
+                // 2. Delete removed services only if they have no enquiries
+                var incomingSubcatIds = incoming.Select(x => x.ServSubcatId).ToList();
+
+                var removedServices = existingServices
+                    .Where(x => !incomingSubcatIds.Contains(x.ServSubcatId))
+                    .ToList();
+
+                foreach (var removed in removedServices)
+                {
+                    bool hasEnquiries = await _context.ServiceEnquiries
+                        .AnyAsync(e => e.ServiceId == removed.ServiceId);
+
+                    if (!hasEnquiries)
+                        _context.Service.Remove(removed);
+                }
+
+                await _context.SaveChangesAsync();
 
                 await transaction.CommitAsync();
 
@@ -191,6 +218,7 @@ namespace mytown.DataAccess.Repositories
                     ServiceTypeDescription = x.ServiceTypeDescription,
                     InspectionFee = x.InspectionFee,
                     StartingPrice = x.StartingPrice,
+                    PriceText = x.PriceText,
                     EstimatedDuration = x.EstimatedDuration,
                     ServiceTypeImage = x?.ServiceTypeImage ?? string.Empty
                 }).ToList()
@@ -249,6 +277,7 @@ namespace mytown.DataAccess.Repositories
             service.ServiceTypeDescription = dto.ServiceTypeDescription;
             service.InspectionFee = dto.InspectionFee;
             service.StartingPrice = dto.StartingPrice;
+            service.PriceText = dto.PriceText;
             service.EstimatedDuration = dto.EstimatedDuration;
             service.ServiceTypeImage = dto.ServiceTypeImage;
 
@@ -318,23 +347,76 @@ namespace mytown.DataAccess.Repositories
             await _context.ServiceEnquiries.AddAsync(enquiry);
             await _context.SaveChangesAsync();
         }
+        public async Task SaveEnquiryAsync(ServiceEnquiry enquiry)
+        {
+            // the enquiry was loaded by GetEnquiryByIdAsync, so EF is already tracking it
+            await _context.SaveChangesAsync();
+        }
 
         public async Task<EnquiryNotificationInfo?> GetEnquiryNotificationInfoAsync(
     ServiceEnquiry enquiry)
         {
-            // TODO: Fetch business email and name using enquiry.BusRegId.
-            // TODO: Fetch shopper name and phone using enquiry.ShopperRegId.
-            // TODO: Fetch selected address using enquiry.ShopperAddressId,
-            //       otherwise fetch the shopper's default address.
+            var info = new EnquiryNotificationInfo();
 
-            return new EnquiryNotificationInfo
+            // 1) business email + name (same for shoppers and guests)
+            var biz = await _context.BusinessRegisters.AsNoTracking()
+                .FirstOrDefaultAsync(b => b.BusRegId == enquiry.BusRegId);
+
+            if (biz != null)
             {
-                BusinessEmail = null,
-                BusinessName = null,
-                ShopperName = null,
-                ShopperPhone = null,
-                ShopperAddress = null
-            };
+                info.BusinessEmail = biz.BusEmail;
+                info.BusinessName = biz.BusinessName;
+            }
+
+            // 2) customer details
+            if (enquiry.IsGuestEnquiry && enquiry.GuestRegId != null)
+            {
+                // guest
+                var g = await _context.GuestRegisters.AsNoTracking()
+                    .FirstOrDefaultAsync(x => x.GuestRegId == enquiry.GuestRegId);
+
+                if (g != null)
+                {
+                    info.ShopperName = g.Username;
+                    info.ShopperPhone = g.PhoneNumber;
+                    info.ShopperAddress =
+                        $"{g.Address}, {g.Town}, {g.City}, {g.State} - {g.PostalCode}";
+                }
+            }
+            else if (enquiry.ShopperRegId != null)
+            {
+                // registered shopper (default address from shopper_registers)
+                var s = await _context.ShopperRegisters.AsNoTracking()
+                    .FirstOrDefaultAsync(x => x.ShopperRegId == enquiry.ShopperRegId);
+
+                if (s != null)
+                {
+                    info.ShopperName = s.Username;
+                    info.ShopperPhone = s.PhoneNumber;
+                    info.ShopperAddress =
+                        $"{s.Address}, {s.Town}, {s.City}, {s.State} - {s.PostalCode}";
+                }
+
+                // shopper picked a different address in the form -> use it
+                if (enquiry.ShopperAddressId != null)
+                {
+                    var a = await _context.ShopperAlternateAddresses.AsNoTracking()
+                        .FirstOrDefaultAsync(x =>
+                            x.AltAddressId == enquiry.ShopperAddressId &&
+                            x.ShopperRegId == enquiry.ShopperRegId &&
+                            !x.IsDeleted);
+
+                    if (a != null)
+                    {
+                        info.ShopperName = a.AltName;
+                        info.ShopperPhone = a.AltPhoneNumber;
+                        info.ShopperAddress =
+                            $"{a.AltAddress}, {a.AltTown}, {a.AltCity}, {a.AltState} - {a.AltPostalCode}";
+                    }
+                }
+            }
+
+            return info;
         }
 
         public async Task<List<BusinessServiceEnquiryListDto>> GetBusinessServiceEnquiriesAsync(int busRegId)
@@ -377,6 +459,7 @@ namespace mytown.DataAccess.Repositories
                     CustomerName = "",
                     CustomerAddress = null,
                     Status = x.Status,
+                    ProviderResponse = x.ProviderResponse,   // <- new
                     CreatedDate = x.CreatedDate
                 })
                 .ToListAsync();
@@ -391,7 +474,7 @@ namespace mytown.DataAccess.Repositories
                 query = query.Where(x => x.BusRegId == busRegId.Value);
 
             if (shopperRegId.HasValue)
-                query = query.Where(x => x.ShopperRegId == shopperRegId.Value);
+                query = query.Where(x => x.ShopperRegId == shopperRegId.Value); 
 
             return await query
                 .OrderByDescending(x => x.CreatedDate)
@@ -409,6 +492,7 @@ namespace mytown.DataAccess.Repositories
                     CustomerName = "",
                     CustomerAddress = null,
                     Status = x.Status,
+                    ProviderResponse = x.ProviderResponse,
                     CreatedDate = x.CreatedDate
                 })
                 .ToListAsync();
@@ -450,6 +534,7 @@ namespace mytown.DataAccess.Repositories
 
         public async Task<ShopperContactDto?> GetShopperContactAsync(ServiceEnquiry enquiry)
         {
+            // guest
             if (enquiry.IsGuestEnquiry && enquiry.GuestRegId != null)
             {
                 return await _context.GuestRegisters.AsNoTracking()
@@ -458,15 +543,30 @@ namespace mytown.DataAccess.Repositories
                     {
                         Name = g.Username,
                         Email = g.Email,
-                        //Phone = g.PhoneNumber,
-                        //Address = g.Address
+                        Phone = g.PhoneNumber,
+                        Address = g.Address
                     })
                     .FirstOrDefaultAsync();
             }
 
-            // TODO: registered shopper -> ShopperRegister table (name, email, phone)
+            // registered shopper
+            if (enquiry.ShopperRegId != null)
+            {
+                return await _context.ShopperRegisters.AsNoTracking()
+                    .Where(s => s.ShopperRegId == enquiry.ShopperRegId)
+                    .Select(s => new ShopperContactDto
+                    {
+                        Name = s.Username,
+                        Email = s.Email,
+                        Phone = s.PhoneNumber,
+                        Address = s.Address
+                    })
+                    .FirstOrDefaultAsync();
+            }
+
             return null;
         }
+
 
     }
 }

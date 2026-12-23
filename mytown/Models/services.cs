@@ -37,6 +37,10 @@ namespace mytown.Models
         public decimal? StartingPrice { get; set; }
 
         [StringLength(100)]
+        [Column("price_text")]
+        public string? PriceText { get; set; }
+
+        [StringLength(100)]
         [Column("estimated_duration")]
         public string? EstimatedDuration { get; set; }
 

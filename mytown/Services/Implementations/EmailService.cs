@@ -4976,20 +4976,58 @@ private string BuildHubPackageReadyTemplate(string transporterName, string packa
 </html>";
     }
 
-  // =====================================================================
-// EMAIL TO THE SHOPPER WHEN THE PROVIDER RESPONDS
-// ADD TO: your email service class (same class as SendServiceEnquiryToBusinessAsync)
-// + add to its interface:
-//     Task SendEnquiryResponseToShopperAsync(string email, EnquiryResponseEmailDto dto);
-// =====================================================================
- 
-public async Task SendEnquiryResponseToShopperAsync(string email, EnquiryResponseEmailDto dto)
+    // =====================================================================
+    // EMAIL TO THE SHOPPER WHEN THE PROVIDER RESPONDS
+    // ADD TO: your email service class (same class as SendServiceEnquiryToBusinessAsync)
+    // + add to its interface:
+    //     Task SendEnquiryResponseToShopperAsync(string email, EnquiryResponseEmailDto dto);
+    // =====================================================================
+
+    //public async Task SendEnquiryResponseToShopperAsync(string email, EnquiryResponseEmailDto dto)
+    //    {
+    //        if (!await DomainHasMX(email))
+    //            throw new Exception("The email domain is not valid (no MX records found).");
+
+    //        try
+    //        {
+    //            using (var smtpClient = new SmtpClient(_smtpServer))
+    //            {
+    //                smtpClient.Port = _smtpPort;
+    //                smtpClient.UseDefaultCredentials = false;
+    //                smtpClient.Credentials = new NetworkCredential(_smtpUser, _smtpPass);
+    //                smtpClient.EnableSsl = true;
+
+    //                using (var mailMessage = new MailMessage
+    //                {
+    //                    From = new MailAddress(_senderEmail, "ITISMYTOWN"),
+    //                    Subject = $"Your Service Enquiry ITMT-{dto.EnquiryDate.Year}-{dto.ServiceEnquiryId:D6} - {dto.Status}",
+    //                    Body = BuildEnquiryResponseTemplate(dto),
+    //                    IsBodyHtml = true
+    //                })
+    //                {
+    //                    mailMessage.To.Add(email);
+    //                    await smtpClient.SendMailAsync(mailMessage);
+    //                }
+    //            }
+    //        }
+    //        catch (Exception ex)
+    //        {
+    //            Console.WriteLine($"Error sending enquiry response email: {ex.Message}");
+    //            throw new Exception("Failed to send enquiry response email.");
+    //        }
+    //    }
+
+    public async Task SendEnquiryResponseToShopperAsync(string email, EnquiryResponseEmailDto dto)
     {
         if (!await DomainHasMX(email))
             throw new Exception("The email domain is not valid (no MX records found).");
 
         try
         {
+            var isDeclined = dto.Status == "Rejected";
+
+            var id = $"ITMT-{dto.EnquiryDate.Year}-{dto.ServiceEnquiryId:D6}";
+
             using (var smtpClient = new SmtpClient(_smtpServer))
             {
                 smtpClient.Port = _smtpPort;
@@ -5000,8 +5038,12 @@ public async Task SendEnquiryResponseToShopperAsync(string email, EnquiryRespons
                 using (var mailMessage = new MailMessage
                 {
                     From = new MailAddress(_senderEmail, "ITISMYTOWN"),
-                    Subject = $"Your Service Enquiry ITMT-{dto.EnquiryDate.Year}-{dto.ServiceEnquiryId:D6} - {dto.Status}",
-                    Body = BuildEnquiryResponseTemplate(dto),
+                    Subject = isDeclined
+                        ? $"Your Service Enquiry {id} - Slot Unavailable"
+                        : $"Your Service Enquiry {id} - {dto.Status}",
+                    Body = isDeclined
+                        ? BuildBookingDeclinedTemplate(dto)
+                        : BuildEnquiryResponseTemplate(dto),
                     IsBodyHtml = true
                 })
                 {
@@ -5016,7 +5058,6 @@ public async Task SendEnquiryResponseToShopperAsync(string email, EnquiryRespons
             throw new Exception("Failed to send enquiry response email.");
         }
     }
-
     private string BuildEnquiryResponseTemplate(EnquiryResponseEmailDto dto)
     {
         var font = "font-family:'Inter Tight',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;";
@@ -5197,5 +5238,157 @@ public async Task SendEnquiryResponseToShopperAsync(string email, EnquiryRespons
     }
 
 
+    private string BuildBookingDeclinedTemplate(EnquiryResponseEmailDto dto)
+    {
+        const string font = "font-family:Inter,Arial,Helvetica,sans-serif;";
+        const string logoUrl = "https://www.itismytown.com/images/mainlogoblue.png";
 
+        string Enc(string? value) => WebUtility.HtmlEncode(value ?? string.Empty);
+
+        var shopper = Enc(string.IsNullOrWhiteSpace(dto.ShopperName) ? "there" : dto.ShopperName);
+        var business = Enc(dto.BusinessName);
+        var service = Enc(dto.ServiceName);
+        var note = Enc(dto.ProviderResponse).Replace("\r\n", "<br/>").Replace("\n", "<br/>");
+
+        var accepted = false;
+        var rescheduled = false;
+        var declined = !accepted && !rescheduled;
+
+        var intro = $"Thank you for choosing {business} on ITISMYTOWN for your {service} booking. Unfortunately, your service enquiry has been declined, as {business} is unable to fulfill your request at this time.";
+
+        // Top banner (the Rescheduled design has no banner)
+        var banner = string.Empty;
+        if (!rescheduled)
+        {
+            var bannerBg = accepted ? "#EAF9E9" : "#FFF1F0";
+            var circleBg = accepted ? "#B0F3AB" : "#FFDAD6";
+            var iconColor = accepted ? "#12521C" : "#BA1A1A";
+            var icon = accepted ? "&#10003;" : "&#10005;";
+            var title = accepted ? "Your Service Enquiry Is Confirmed!" : "Your Requested Service Slot Is Unavailable";
+
+            banner = $@"
+<tr>
+<td align='center' bgcolor='{bannerBg}' style='background:{bannerBg};padding:32px 24px;'>
+<table cellpadding='0' cellspacing='0' border='0'>
+<tr><td width='56' height='56' align='center' valign='middle' bgcolor='{circleBg}'
+                style='background:{circleBg};border-radius:28px;color:{iconColor};font-size:26px;font-weight:700;{font}'>{icon}</td></tr>
+</table>
+<div style='color:#111C2C;font-size:20px;font-weight:700;line-height:28px;padding-top:16px;{font}'>{title}</div>
+</td>
+</tr>";
+        }
+
+        // Schedule: confirmed/new date if available, otherwise the requested one
+        var useConfirmed = false; // design shows the preferred slot
+        var scheduleTitle = !useConfirmed ? "Preferred Appointment Schedule"
+            : accepted ? "Confirmed Appointment Schedule" : "Proposed Appointment Schedule";
+        var date = useConfirmed ? $"{dto.ConfirmedDate:MMM dd, yyyy}" : $"{dto.PreferredDate:MMM dd, yyyy}";
+        var time = Enc(useConfirmed ? dto.ConfirmedTimeSlot : dto.PreferredTimeSlot);
+
+        var boxBg = declined ? "#FDF0F0" : "#F0FDF4";
+        var boxBorder = declined ? "#F7BBBB" : "#BBF7D0";
+        var labelColor = declined ? "#801515" : "#15803D";
+        var valueColor = declined ? "#531414" : "#14532D";
+
+        string Row(string label, string value) => $@"
+<div style='color:{labelColor};font-size:11px;padding-top:12px;{font}'>{label}</div>
+<div style='color:{valueColor};font-size:14px;font-weight:700;{font}'>{value}</div>";
+
+        var noteBlock = string.IsNullOrWhiteSpace(dto.ProviderResponse) ? string.Empty : $@"
+<table width='100%' cellpadding='0' cellspacing='0' border='0'
+             style='background:#F0F7FF;border:1px solid #12345B;border-left:4px solid #12345B;border-radius:0 10px 10px 0;margin-bottom:16px;'>
+<tr><td style='padding:18px 20px;'>
+<div style='color:#12345B;font-size:14px;font-weight:800;margin-bottom:6px;{font}'>NOTE FROM YOUR SERVICE PROVIDER:</div>
+<div style='color:#262626;font-size:14px;line-height:21px;{font}'>{note}</div>
+</td></tr>
+</table>";
+
+        return $@"<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='UTF-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1.0'>
+<title>Service Enquiry Update - ITISMYTOWN</title>
+</head>
+<body style='margin:0;padding:0;background:#FAFBFC;{font}'>
+<table width='100%' cellpadding='0' cellspacing='0' border='0' bgcolor='#FAFBFC'>
+<tr><td align='center'>
+<table width='600' cellpadding='0' cellspacing='0' border='0' style='max-width:600px;width:100%;background:#FAFBFC;'>
+ 
+  <tr>
+<td align='center' bgcolor='#FFFFFF' style='padding:20px 30px;border-bottom:1px solid #F1F1F3;'>
+<img src='{logoUrl}' alt='ITISMYTOWN' height='45' style='height:45px;width:auto;display:block;margin:0 auto;' />
+</td>
+</tr>
+  {banner}
+<tr>
+<td style='padding:24px 30px;'>
+<p style='color:#000;font-size:16px;font-weight:700;margin:0 0 16px 0;{font}'>Hello {shopper},</p>
+<p style='color:#000;font-size:16px;line-height:24px;margin:0 0 16px 0;{font}'>{intro}</p>
+      {noteBlock}
+ 
+      <table width='100%' cellpadding='0' cellspacing='0' border='0'
+             style='background:#FFFFFF;border:1px solid #D5D5D5;border-radius:4px;margin-bottom:16px;'>
+<tr>
+<td width='50%' style='padding:24px;'>
+<div style='color:#585858;font-size:14px;margin-bottom:8px;{font}'>Service ID</div>
+<div style='color:#001F3F;font-size:16px;font-weight:600;{font}'>ITMT-{dto.EnquiryDate.Year}-{dto.ServiceEnquiryId:D6}</div>
+</td>
+<td width='50%' style='padding:24px;'>
+<div style='color:#585858;font-size:14px;margin-bottom:8px;{font}'>Enquiry Date</div>
+<div style='color:#001F3F;font-size:16px;font-weight:600;{font}'>{dto.EnquiryDate:MMMM dd, yyyy}</div>
+</td>
+</tr>
+</table>
+ 
+      <table width='100%' cellpadding='0' cellspacing='0' border='0'
+             style='background:#FFFFFF;border:1px solid #CBD5E1;border-radius:12px;'>
+<tr>
+<td bgcolor='#12345B' style='background:#12345B;border-radius:12px 12px 0 0;padding:12px 20px;color:#FFFFFF;font-size:14px;font-weight:700;{font}'>
+            {(rescheduled ? "Enquiry Details" : "Booking Details")}
+</td>
+</tr>
+<tr>
+<td style='padding:20px;'>
+<table width='100%' cellpadding='0' cellspacing='0' border='0' style='margin-bottom:16px;'>
+<tr>
+<td width='49%' valign='top' style='background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:13px;'>
+<div style='color:#64748B;font-size:11px;font-weight:600;{font}'>SERVICE REQUESTED</div>
+<div style='color:#12345B;font-size:15px;font-weight:700;padding-top:4px;{font}'>{service}</div>
+</td>
+<td width='2%'>&nbsp;</td>
+<td width='49%' valign='top' style='background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:13px;'>
+<div style='color:#64748B;font-size:11px;font-weight:600;{font}'>PERSONS / UNITS</div>
+<div style='color:#0F172A;font-size:15px;font-weight:700;padding-top:4px;{font}'>{dto.Persons}</div>
+</td>
+</tr>
+</table>
+<table width='100%' cellpadding='0' cellspacing='0' border='0'
+                   style='background:{boxBg};border:1px solid {boxBorder};border-radius:8px;'>
+<tr><td style='padding:15px 17px;'>
+<div style='color:{valueColor};font-size:11px;font-weight:700;text-transform:uppercase;{font}'>{scheduleTitle}</div>
+                {Row(useConfirmed ? "Appointment Date" : "Preferred Date", date)}
+                {Row("Time Slot", time)}
+                {Row("Service Location", Enc(dto.ServiceLocation))}
+</td></tr>
+</table>
+</td>
+</tr>
+</table>
+</td>
+</tr>
+ 
+  <tr>
+<td align='center' style='background:#F1F1F2;padding:20px 30px 24px;color:#585858;font-size:12px;line-height:20px;{font}'>
+      You&#39;re receiving this email because you&#39;re a shopper on our platform.<br/>
+&copy; 2026 itismytown. All rights reserved.
+</td>
+</tr>
+ 
+</table>
+</td></tr>
+</table>
+</body>
+</html>";
+    }
 }

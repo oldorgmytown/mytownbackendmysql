@@ -14,439 +14,444 @@ namespace mytown.DataAccess.Repositories
     {
         private readonly AppDbContext _context;
         private readonly IEmailService _emailService;
+        private readonly ILocalPlanRepository _localRepo;
+        private const decimal LocalDeliveryCharge = 25m;
+        private const int LocalMaxPackagesPerSlot = 2;
+        private static readonly string[] LocalActiveStatuses = { "Pending", "Assigned" };
 
-        public OrderRepository(AppDbContext context, IEmailService emailService)
+        public OrderRepository(AppDbContext context, IEmailService emailService, ILocalPlanRepository localRepo)
         {
             _context = context;
             _emailService = emailService;
+            _localRepo = localRepo;
         }
 
-//        public async Task<int> CreateOrderAsync(CreateOrderRequestddto request)
-//        {
-//            List<dynamic> items;
-
-//            // 1️⃣ GET ITEMS (Cart OR BuyNow)
-//            if (request.UseCart)
-//            {
-//                if (!request.ShopperRegId.HasValue)
-//                    throw new Exception("ShopperId is required for cart checkout.");
-
-//                var cartItems = await _context.addtocart
-//                    .Where(c => c.ShopperRegId == request.ShopperRegId &&
-//                                c.orderstatus == "Cart")
-//                    .ToListAsync();
-
-//                if (!cartItems.Any())
-//                    return 0;
-
-//                var productIds = cartItems
-//                    .Select(c => (long)c.ProductId)
-//                    .Distinct()
-//                    .ToList();
-
-//                var products = await _context.ProductsNew
-//                    .Where(p => productIds.Contains(p.ProductId))
-//                    .ToListAsync();
-
-//                items = cartItems.Select(c =>
-//                {
-//                    var product = products.FirstOrDefault(p =>
-//                        p.ProductId == (long)c.ProductId);
-
-//                    if (product == null)
-//                        throw new Exception(
-//                            $"Product {c.ProductId} not found.");
-
-//                    return new
-//                    {
-//                        ProductId = (long)c.ProductId,
-//                        SkuId = (long)c.SkuId,
-//                        BusRegId = product.BusRegId,
-//                        Quantity = c.ProdQty,
-//                        Price = c.ProductPrice
-//                    };
-//                }).ToList<dynamic>();
-//            }
-//            else
-//            {
-//                if (request.Items == null || !request.Items.Any())
-//                    throw new Exception("Items required for Buy Now");
-
-//                var productIds = request.Items.Select(i => (long)i.ProductId).Distinct().ToList();
-
-//                var products = await (
-//                    from p in _context.ProductsNew
-//                    join bp in _context.BusinessProfiles
-//                        on p.BusRegId equals bp.BusRegId
-//                    where productIds.Contains(p.ProductId)
-//                          && p.ProductStatus == "ACTIVE"
-//                          && p.IsActive
-//                          && bp.ProfileStatus == "approved"
-//                    select p
-//                ).ToListAsync();
-
-//                if (products.Count != productIds.Count)
-//                    throw new Exception("One or more products are no longer available.");
-
-//                items = request.Items.Select(i =>
-//                {
-//                    var product = products.FirstOrDefault(p =>
-//                        p.ProductId == i.ProductId);
-
-//                    if (product == null)
-//                        throw new Exception($"Product not found: {i.ProductId}");
-
-//                    return new
-//                    {
-//                        ProductId = product.ProductId,
-//                        SkuId = i.SkuId,
-//                        BusRegId = product.BusRegId,
-//                        Quantity = i.Quantity <= 0 ? 1 : i.Quantity,
-//                        Price = i.Price
-//                    };
-//                }).ToList<dynamic>();
-//            }
-
-//            // 2️⃣ VALIDATION
-//            var productIdsList = items.Select(c => (long)c.ProductId).Distinct().ToList();
-
-//            var invalidItems = await (
-//                from p in _context.ProductsNew
-//                join bp in _context.BusinessProfiles
-//                    on p.BusRegId equals bp.BusRegId
-//                where productIdsList.Contains(p.ProductId)
-//                      && (
-//                            p.ProductStatus != "ACTIVE"
-//                            || !p.IsActive
-//                            || bp.ProfileStatus != "approved"
-//                         )
-//                select p.ProductId
-//            ).ToListAsync();
-
-//            if (invalidItems.Any())
-//                throw new Exception("One or more products are no longer available.");
-
-//            // 3️⃣ CREATE ORDER
-//            decimal totalAmount = items.Sum(c => (decimal)c.Price * (int)c.Quantity);
-
-//            var selectedAltAddressId = request.SelectedAltAddressId;
-//            if (selectedAltAddressId.HasValue && selectedAltAddressId.Value <= 0)
-//                selectedAltAddressId = null;
-
-//            var newOrder = new Order
-//            {
-//                ShopperRegId = request.ShopperRegId,
-//                GuestRegId = request.GuestRegId,
-//                IsGuestOrder = request.IsGuestOrder,
-//                SelectedAltAddressId = selectedAltAddressId,
-//                TotalAmount = totalAmount,
-//                ShippingType = "Multiple",
-//                OrderStatus = "Pending",
-//                OrderDate = DateTime.UtcNow
-//            };
-
-//            _context.Orders.Add(newOrder);
-//            await _context.SaveChangesAsync();
-
-//            // 4️⃣ ADDRESS
-//            string deliveryAddress;
-
-//            if (!request.IsGuestOrder)
-//            {
-//                if (selectedAltAddressId.HasValue)
-//                {
-//                    deliveryAddress = await _context.ShopperAlternateAddresses
-//                        .Where(a => a.AltAddressId == selectedAltAddressId.Value)
-//                        .Select(a =>
-//                            a.AltName + ", " +
-//                            a.AltAddress + ", " +
-//                            a.AltTown + ", " +
-//                            a.AltCity + ", " +
-//                            a.AltState + ", " +
-//                            a.AltCountry +
-//                            (a.AltPostalCode != null ? " - " + a.AltPostalCode : "")
-//                        )
-//                        .FirstOrDefaultAsync();
-//                }
-//                else
-//                {
-//                    deliveryAddress = await _context.ShopperRegisters
-//                        .Where(s => s.ShopperRegId == request.ShopperRegId)
-//                        .Select(s =>
-//                            s.Address + ", " +
-//                            s.Town + ", " +
-//                            s.City + ", " +
-//                            s.State + ", " +
-//                            s.Country +
-//                            (s.PostalCode != null ? " - " + s.PostalCode : "")
-//                        )
-//                        .FirstOrDefaultAsync();
-//                }
-//            }
-//            else
-//            {
-//                deliveryAddress = await _context.GuestRegisters
-//                    .Where(g => g.GuestRegId == request.GuestRegId)
-//                    .Select(g =>
-//                        g.Address + ", " +
-//                        g.Town + ", " +
-//                        g.City + ", " +
-//                        g.State + ", " +
-//                        g.Country +
-//                        (g.PostalCode != null ? " - " + g.PostalCode : "")
-//                    )
-//                    .FirstOrDefaultAsync();
-//            }
-
-//            // 5️⃣ STORE ORDERS
-//            var groupedStores = items.GroupBy(c => (int)c.BusRegId);
-//            var storeOrders = new List<StoreOrder>();
-
-//            var shippingMap = request.ShippingSelections.ToDictionary(s => s.StoreId);
-
-//            foreach (var group in groupedStores)
-//            {
-//                if (!shippingMap.TryGetValue(group.Key, out var shipping))
-//                    throw new Exception($"Shipping selection missing for StoreId {group.Key}");
-
-//                storeOrders.Add(new StoreOrder
-//                {
-//                    OrderId = newOrder.OrderId,
-//                    StoreId = group.Key,
-//                    StoreTotalAmount = group.Sum(x => (decimal)x.Price * (int)x.Quantity),
-//                    Storeorder_Status = "Pending",
-//                    CourierType = shipping.ShippingType
-//                });
-//            }
-
-//            _context.StoreOrders.AddRange(storeOrders);
-//            await _context.SaveChangesAsync();
-
-//            var storeOrderMap = storeOrders.ToDictionary(s => (long) s.StoreId, s => s.StoreOrderId);
-
-//            // 6️⃣ NOTIFICATIONS
-//            var notifications = storeOrders.Select(so => new BusinessDBNotifications
-//            {
-//                BusRegId = so.StoreId,
-//                Title = "New Order Received",
-//                Message = $"Store Order #{so.StoreOrderId} has been placed",
-//                IsRead = false,
-//                CreatedDate = DateTime.UtcNow
-//            }).ToList();
-
-//            _context.BusinessDBNotifications.AddRange(notifications);
-//            await _context.SaveChangesAsync();
-
-//            // 7️⃣ ORDER DETAILS
-//            var orderDetailsList = items.Select(item => new orderdetails
-//            {
-//                OrderId = newOrder.OrderId,
-//                ProductId = item.ProductId,
-//                SkuId = item.SkuId,
-//                StoreId = item.BusRegId,
-//                Quantity = item.Quantity,
-//                Price = item.Price,
-//                StoreOrderId = storeOrderMap[item.BusRegId]
-//            }).ToList();
-
-//            _context.OrderDetails.AddRange(orderDetailsList);
-//            await _context.SaveChangesAsync();
-
-//            // 8️⃣ SHIPPING
-//            var shippingList = new List<ShippingDetails>();
-
-//            foreach (var storeOrder in storeOrders)
-//            {
-//                var shippingSelection = request.ShippingSelections
-//                    .FirstOrDefault(s => s.StoreId == storeOrder.StoreId);
-
-//                if (shippingSelection == null)
-//                    throw new Exception($"Shipping missing for StoreId {storeOrder.StoreId}");
-
-//                // ─── PICKUP PATH ───────────────────────────────────────────────
-//                if (shippingSelection.ShippingType?.Trim().ToLower() == "pickup")
-//                {
-//                    var pickupStore = await _context.BusinessRegisters
-//                        .AsNoTracking()
-//                        .FirstOrDefaultAsync(b => b.BusRegId == storeOrder.StoreId);
-
-//                    if (pickupStore == null)
-//                        throw new Exception($"Store not found: {storeOrder.StoreId}");
-
-//                    // TODO: if you add a flag like PickupEnabled on the store, validate it here
-//                    // if (!pickupStore.PickupEnabled) throw new Exception("Pickup not available for this store.");
-
-//                    shippingList.Add(new ShippingDetails
-//                    {
-//                        OrderId = newOrder.OrderId,
-//                        StoreOrderId = storeOrder.StoreOrderId,
-//                        BranchId = null,
-//                        TransporterRegId = null,
-//                        TransporterPlanId = null,
-//                        ShippingType = "Pickup",
-//                        EstimatedDays = 0,
-//                        Cost = 0m,                      // forced on the backend, never from the request
-//                        TrackingId = "",
-//                        ShippingStatus = "Pending",
-//                        DeliveryAddress = deliveryAddress
-//                    });
-
-//                    continue;   // skip P2P / courier logic
-//                }
-
-//                // ─── P2P PATH ──────────────────────────────────────────────────────────
-//                if (shippingSelection.ShippingType?.Trim().ToLower() == "p2p")
-//                {
-//                    // Validate transporter info was passed
-//                    if (!shippingSelection.TransporterRegId.HasValue || shippingSelection.TransporterRegId <= 0)
-//                        throw new Exception($"TransporterRegId required for P2P shipping (StoreId {storeOrder.StoreId})");
-
-//                    if (!shippingSelection.TransporterPlanId.HasValue || shippingSelection.TransporterPlanId <= 0)
-//                        throw new Exception($"TransporterPlanId required for P2P shipping (StoreId {storeOrder.StoreId})");
-
-//                    // Get the travel plan to get estimated days and cost
-//                    var travelPlan = await _context.TransporterTravelPlans
-//                        .FirstOrDefaultAsync(p =>
-//                            p.PlanId == shippingSelection.TransporterPlanId.Value &&
-//                            p.TransporterRegId == shippingSelection.TransporterRegId.Value &&
-//                            p.IsActive);
-
-//                    if (travelPlan == null)
-//                        throw new Exception("Selected P2P transporter plan is no longer available.");
-
-//                    int estimatedDays = Math.Max(1,
-//                        (travelPlan.ArrivalDate.Date - travelPlan.StartDate.Date).Days);
-
-//                    var store = await _context.BusinessRegisters
-//     .FirstOrDefaultAsync(b => b.BusRegId == storeOrder.StoreId);
-
-//                    string destinationCity = "";
-
-//                    if (request.IsGuestOrder)
-//                    {
-//                        var guest = await _context.GuestRegisters
-//                            .FirstOrDefaultAsync(g =>
-//                                g.GuestRegId == request.GuestRegId);
-
-//                        destinationCity = guest?.City ?? "";
-//                    }
-//                    else
-//                    {
-//                        var shopper = await _context.ShopperRegisters
-//                            .FirstOrDefaultAsync(s =>
-//                                s.ShopperRegId == request.ShopperRegId);
-
-//                        destinationCity = shopper?.City ?? "";
-//                    }
-
-//                    decimal p2pCost = 50m; // default fallback
-
-//                    if (store != null && !string.IsNullOrEmpty(destinationCity))
-//                    {
-//                        // Find cheapest surface service for this store → customer route
-//                        var surfaceService = await (
-//                            from branch in _context.CourierBranches
-//                            join service in _context.CourierBranchServices
-//                                on branch.BranchId equals service.BranchId
-//                            where branch.City.ToLower() == store.BusinessCity.ToLower()
-//                               && branch.State.ToLower() == store.BusinessState.ToLower()
-//                               && branch.Country.ToLower() == store.BusinessCountry.ToLower()
-//                               && service.ShippingMode == "Surface"
-//                               && !string.IsNullOrEmpty(service.Destinations)
-//                            select service
-//                        )
-//                        .AsNoTracking()
-//                        .ToListAsync();
-
-//                        var matchingSurface = surfaceService
-//                            .Where(s => s.Destinations
-//                                .Split(',', StringSplitOptions.RemoveEmptyEntries)
-//                                .Select(d => d.Trim().ToLower())
-//                                .Contains(destinationCity.ToLower()))
-//                            .OrderBy(s => s.Charges)
-//                            .FirstOrDefault();
-
-//                        if (matchingSurface != null)
-//                            p2pCost = Math.Max(
-//                                50m,
-//                                Math.Round(matchingSurface.Charges * 0.30m, 2));
-//                    }
-
-//                    // Save ShippingDetails with BranchId = 1 (P2P has no courier branch)
-//                    var p2pShipping = new ShippingDetails
-//{
-//    OrderId = newOrder.OrderId,
-//    StoreOrderId = storeOrder.StoreOrderId,
-//    BranchId = null,
-//    ShippingType = "P2P",
-//    EstimatedDays = estimatedDays,
-//    Cost = p2pCost,
-//    TrackingId = "",
-//    ShippingStatus = "Pending",
-//    DeliveryAddress = deliveryAddress,
-//    TransporterRegId = shippingSelection.TransporterRegId,
-//    TransporterPlanId = shippingSelection.TransporterPlanId 
-//};
-
-//                    shippingList.Add(p2pShipping);
-//                }
-//                else
-//                {
-//                    // ─── STANDARD / EXPRESS PATH (existing logic unchanged) ────────────
-//                    var branch = await _context.CourierBranches
-//                        .FirstOrDefaultAsync(b => b.BranchId == shippingSelection.BranchId);
-
-//                    if (branch == null)
-//                        throw new Exception($"Branch not found: {shippingSelection.BranchId}");
-
-//                    string dbShippingMode = shippingSelection.ShippingType?.Trim().ToLower() switch
-//                    {
-//                        "standard" => "Surface",
-//                        "express" => "Air",
-//                        _ => throw new Exception($"Invalid shipping type: {shippingSelection.ShippingType}")
-//                    };
-
-//                    var service = await _context.CourierBranchServices
-//                        .FirstOrDefaultAsync(s =>
-//                            s.BranchId == shippingSelection.BranchId &&
-//                            s.ShippingMode == dbShippingMode);
-
-//                    if (service == null)
-//                        throw new Exception("Courier service configuration not found.");
-
-//                    var shipping = new ShippingDetails
-//                    {
-//                        OrderId = newOrder.OrderId,
-//                        StoreOrderId = storeOrder.StoreOrderId,
-//                        BranchId = branch.BranchId,
-//                        ShippingType = shippingSelection.ShippingType?.Trim().ToLower() switch
-//                        {
-//                            "standard" => "Standard",
-//                            "express" => "Express",
-//                            _ => shippingSelection.ShippingType
-//                        },
-//                        EstimatedDays = service.EstimateDays ?? 0,
-//                        Cost = service.Charges,
-//                        TrackingId = "",
-//                        ShippingStatus = "Pending",
-//                        DeliveryAddress = deliveryAddress
-//                    };
-
-//                    shippingList.Add(shipping);
-//                }
-//            }
-
-//            // Save storeOrders again (because we updated CourierType for P2P above)
-//            await _context.SaveChangesAsync();
-
-//            _context.ShippingDetails.AddRange(shippingList);
-//            await _context.SaveChangesAsync();
-
-//            return newOrder.OrderId;
-//        }
+        //        public async Task<int> CreateOrderAsync(CreateOrderRequestddto request)
+        //        {
+        //            List<dynamic> items;
+
+        //            // 1️⃣ GET ITEMS (Cart OR BuyNow)
+        //            if (request.UseCart)
+        //            {
+        //                if (!request.ShopperRegId.HasValue)
+        //                    throw new Exception("ShopperId is required for cart checkout.");
+
+        //                var cartItems = await _context.addtocart
+        //                    .Where(c => c.ShopperRegId == request.ShopperRegId &&
+        //                                c.orderstatus == "Cart")
+        //                    .ToListAsync();
+
+        //                if (!cartItems.Any())
+        //                    return 0;
+
+        //                var productIds = cartItems
+        //                    .Select(c => (long)c.ProductId)
+        //                    .Distinct()
+        //                    .ToList();
+
+        //                var products = await _context.ProductsNew
+        //                    .Where(p => productIds.Contains(p.ProductId))
+        //                    .ToListAsync();
+
+        //                items = cartItems.Select(c =>
+        //                {
+        //                    var product = products.FirstOrDefault(p =>
+        //                        p.ProductId == (long)c.ProductId);
+
+        //                    if (product == null)
+        //                        throw new Exception(
+        //                            $"Product {c.ProductId} not found.");
+
+        //                    return new
+        //                    {
+        //                        ProductId = (long)c.ProductId,
+        //                        SkuId = (long)c.SkuId,
+        //                        BusRegId = product.BusRegId,
+        //                        Quantity = c.ProdQty,
+        //                        Price = c.ProductPrice
+        //                    };
+        //                }).ToList<dynamic>();
+        //            }
+        //            else
+        //            {
+        //                if (request.Items == null || !request.Items.Any())
+        //                    throw new Exception("Items required for Buy Now");
+
+        //                var productIds = request.Items.Select(i => (long)i.ProductId).Distinct().ToList();
+
+        //                var products = await (
+        //                    from p in _context.ProductsNew
+        //                    join bp in _context.BusinessProfiles
+        //                        on p.BusRegId equals bp.BusRegId
+        //                    where productIds.Contains(p.ProductId)
+        //                          && p.ProductStatus == "ACTIVE"
+        //                          && p.IsActive
+        //                          && bp.ProfileStatus == "approved"
+        //                    select p
+        //                ).ToListAsync();
+
+        //                if (products.Count != productIds.Count)
+        //                    throw new Exception("One or more products are no longer available.");
+
+        //                items = request.Items.Select(i =>
+        //                {
+        //                    var product = products.FirstOrDefault(p =>
+        //                        p.ProductId == i.ProductId);
+
+        //                    if (product == null)
+        //                        throw new Exception($"Product not found: {i.ProductId}");
+
+        //                    return new
+        //                    {
+        //                        ProductId = product.ProductId,
+        //                        SkuId = i.SkuId,
+        //                        BusRegId = product.BusRegId,
+        //                        Quantity = i.Quantity <= 0 ? 1 : i.Quantity,
+        //                        Price = i.Price
+        //                    };
+        //                }).ToList<dynamic>();
+        //            }
+
+        //            // 2️⃣ VALIDATION
+        //            var productIdsList = items.Select(c => (long)c.ProductId).Distinct().ToList();
+
+        //            var invalidItems = await (
+        //                from p in _context.ProductsNew
+        //                join bp in _context.BusinessProfiles
+        //                    on p.BusRegId equals bp.BusRegId
+        //                where productIdsList.Contains(p.ProductId)
+        //                      && (
+        //                            p.ProductStatus != "ACTIVE"
+        //                            || !p.IsActive
+        //                            || bp.ProfileStatus != "approved"
+        //                         )
+        //                select p.ProductId
+        //            ).ToListAsync();
+
+        //            if (invalidItems.Any())
+        //                throw new Exception("One or more products are no longer available.");
+
+        //            // 3️⃣ CREATE ORDER
+        //            decimal totalAmount = items.Sum(c => (decimal)c.Price * (int)c.Quantity);
+
+        //            var selectedAltAddressId = request.SelectedAltAddressId;
+        //            if (selectedAltAddressId.HasValue && selectedAltAddressId.Value <= 0)
+        //                selectedAltAddressId = null;
+
+        //            var newOrder = new Order
+        //            {
+        //                ShopperRegId = request.ShopperRegId,
+        //                GuestRegId = request.GuestRegId,
+        //                IsGuestOrder = request.IsGuestOrder,
+        //                SelectedAltAddressId = selectedAltAddressId,
+        //                TotalAmount = totalAmount,
+        //                ShippingType = "Multiple",
+        //                OrderStatus = "Pending",
+        //                OrderDate = DateTime.UtcNow
+        //            };
+
+        //            _context.Orders.Add(newOrder);
+        //            await _context.SaveChangesAsync();
+
+        //            // 4️⃣ ADDRESS
+        //            string deliveryAddress;
+
+        //            if (!request.IsGuestOrder)
+        //            {
+        //                if (selectedAltAddressId.HasValue)
+        //                {
+        //                    deliveryAddress = await _context.ShopperAlternateAddresses
+        //                        .Where(a => a.AltAddressId == selectedAltAddressId.Value)
+        //                        .Select(a =>
+        //                            a.AltName + ", " +
+        //                            a.AltAddress + ", " +
+        //                            a.AltTown + ", " +
+        //                            a.AltCity + ", " +
+        //                            a.AltState + ", " +
+        //                            a.AltCountry +
+        //                            (a.AltPostalCode != null ? " - " + a.AltPostalCode : "")
+        //                        )
+        //                        .FirstOrDefaultAsync();
+        //                }
+        //                else
+        //                {
+        //                    deliveryAddress = await _context.ShopperRegisters
+        //                        .Where(s => s.ShopperRegId == request.ShopperRegId)
+        //                        .Select(s =>
+        //                            s.Address + ", " +
+        //                            s.Town + ", " +
+        //                            s.City + ", " +
+        //                            s.State + ", " +
+        //                            s.Country +
+        //                            (s.PostalCode != null ? " - " + s.PostalCode : "")
+        //                        )
+        //                        .FirstOrDefaultAsync();
+        //                }
+        //            }
+        //            else
+        //            {
+        //                deliveryAddress = await _context.GuestRegisters
+        //                    .Where(g => g.GuestRegId == request.GuestRegId)
+        //                    .Select(g =>
+        //                        g.Address + ", " +
+        //                        g.Town + ", " +
+        //                        g.City + ", " +
+        //                        g.State + ", " +
+        //                        g.Country +
+        //                        (g.PostalCode != null ? " - " + g.PostalCode : "")
+        //                    )
+        //                    .FirstOrDefaultAsync();
+        //            }
+
+        //            // 5️⃣ STORE ORDERS
+        //            var groupedStores = items.GroupBy(c => (int)c.BusRegId);
+        //            var storeOrders = new List<StoreOrder>();
+
+        //            var shippingMap = request.ShippingSelections.ToDictionary(s => s.StoreId);
+
+        //            foreach (var group in groupedStores)
+        //            {
+        //                if (!shippingMap.TryGetValue(group.Key, out var shipping))
+        //                    throw new Exception($"Shipping selection missing for StoreId {group.Key}");
+
+        //                storeOrders.Add(new StoreOrder
+        //                {
+        //                    OrderId = newOrder.OrderId,
+        //                    StoreId = group.Key,
+        //                    StoreTotalAmount = group.Sum(x => (decimal)x.Price * (int)x.Quantity),
+        //                    Storeorder_Status = "Pending",
+        //                    CourierType = shipping.ShippingType
+        //                });
+        //            }
+
+        //            _context.StoreOrders.AddRange(storeOrders);
+        //            await _context.SaveChangesAsync();
+
+        //            var storeOrderMap = storeOrders.ToDictionary(s => (long) s.StoreId, s => s.StoreOrderId);
+
+        //            // 6️⃣ NOTIFICATIONS
+        //            var notifications = storeOrders.Select(so => new BusinessDBNotifications
+        //            {
+        //                BusRegId = so.StoreId,
+        //                Title = "New Order Received",
+        //                Message = $"Store Order #{so.StoreOrderId} has been placed",
+        //                IsRead = false,
+        //                CreatedDate = DateTime.UtcNow
+        //            }).ToList();
+
+        //            _context.BusinessDBNotifications.AddRange(notifications);
+        //            await _context.SaveChangesAsync();
+
+        //            // 7️⃣ ORDER DETAILS
+        //            var orderDetailsList = items.Select(item => new orderdetails
+        //            {
+        //                OrderId = newOrder.OrderId,
+        //                ProductId = item.ProductId,
+        //                SkuId = item.SkuId,
+        //                StoreId = item.BusRegId,
+        //                Quantity = item.Quantity,
+        //                Price = item.Price,
+        //                StoreOrderId = storeOrderMap[item.BusRegId]
+        //            }).ToList();
+
+        //            _context.OrderDetails.AddRange(orderDetailsList);
+        //            await _context.SaveChangesAsync();
+
+        //            // 8️⃣ SHIPPING
+        //            var shippingList = new List<ShippingDetails>();
+
+        //            foreach (var storeOrder in storeOrders)
+        //            {
+        //                var shippingSelection = request.ShippingSelections
+        //                    .FirstOrDefault(s => s.StoreId == storeOrder.StoreId);
+
+        //                if (shippingSelection == null)
+        //                    throw new Exception($"Shipping missing for StoreId {storeOrder.StoreId}");
+
+        //                // ─── PICKUP PATH ───────────────────────────────────────────────
+        //                if (shippingSelection.ShippingType?.Trim().ToLower() == "pickup")
+        //                {
+        //                    var pickupStore = await _context.BusinessRegisters
+        //                        .AsNoTracking()
+        //                        .FirstOrDefaultAsync(b => b.BusRegId == storeOrder.StoreId);
+
+        //                    if (pickupStore == null)
+        //                        throw new Exception($"Store not found: {storeOrder.StoreId}");
+
+        //                    // TODO: if you add a flag like PickupEnabled on the store, validate it here
+        //                    // if (!pickupStore.PickupEnabled) throw new Exception("Pickup not available for this store.");
+
+        //                    shippingList.Add(new ShippingDetails
+        //                    {
+        //                        OrderId = newOrder.OrderId,
+        //                        StoreOrderId = storeOrder.StoreOrderId,
+        //                        BranchId = null,
+        //                        TransporterRegId = null,
+        //                        TransporterPlanId = null,
+        //                        ShippingType = "Pickup",
+        //                        EstimatedDays = 0,
+        //                        Cost = 0m,                      // forced on the backend, never from the request
+        //                        TrackingId = "",
+        //                        ShippingStatus = "Pending",
+        //                        DeliveryAddress = deliveryAddress
+        //                    });
+
+        //                    continue;   // skip P2P / courier logic
+        //                }
+
+        //                // ─── P2P PATH ──────────────────────────────────────────────────────────
+        //                if (shippingSelection.ShippingType?.Trim().ToLower() == "p2p")
+        //                {
+        //                    // Validate transporter info was passed
+        //                    if (!shippingSelection.TransporterRegId.HasValue || shippingSelection.TransporterRegId <= 0)
+        //                        throw new Exception($"TransporterRegId required for P2P shipping (StoreId {storeOrder.StoreId})");
+
+        //                    if (!shippingSelection.TransporterPlanId.HasValue || shippingSelection.TransporterPlanId <= 0)
+        //                        throw new Exception($"TransporterPlanId required for P2P shipping (StoreId {storeOrder.StoreId})");
+
+        //                    // Get the travel plan to get estimated days and cost
+        //                    var travelPlan = await _context.TransporterTravelPlans
+        //                        .FirstOrDefaultAsync(p =>
+        //                            p.PlanId == shippingSelection.TransporterPlanId.Value &&
+        //                            p.TransporterRegId == shippingSelection.TransporterRegId.Value &&
+        //                            p.IsActive);
+
+        //                    if (travelPlan == null)
+        //                        throw new Exception("Selected P2P transporter plan is no longer available.");
+
+        //                    int estimatedDays = Math.Max(1,
+        //                        (travelPlan.ArrivalDate.Date - travelPlan.StartDate.Date).Days);
+
+        //                    var store = await _context.BusinessRegisters
+        //     .FirstOrDefaultAsync(b => b.BusRegId == storeOrder.StoreId);
+
+        //                    string destinationCity = "";
+
+        //                    if (request.IsGuestOrder)
+        //                    {
+        //                        var guest = await _context.GuestRegisters
+        //                            .FirstOrDefaultAsync(g =>
+        //                                g.GuestRegId == request.GuestRegId);
+
+        //                        destinationCity = guest?.City ?? "";
+        //                    }
+        //                    else
+        //                    {
+        //                        var shopper = await _context.ShopperRegisters
+        //                            .FirstOrDefaultAsync(s =>
+        //                                s.ShopperRegId == request.ShopperRegId);
+
+        //                        destinationCity = shopper?.City ?? "";
+        //                    }
+
+        //                    decimal p2pCost = 50m; // default fallback
+
+        //                    if (store != null && !string.IsNullOrEmpty(destinationCity))
+        //                    {
+        //                        // Find cheapest surface service for this store → customer route
+        //                        var surfaceService = await (
+        //                            from branch in _context.CourierBranches
+        //                            join service in _context.CourierBranchServices
+        //                                on branch.BranchId equals service.BranchId
+        //                            where branch.City.ToLower() == store.BusinessCity.ToLower()
+        //                               && branch.State.ToLower() == store.BusinessState.ToLower()
+        //                               && branch.Country.ToLower() == store.BusinessCountry.ToLower()
+        //                               && service.ShippingMode == "Surface"
+        //                               && !string.IsNullOrEmpty(service.Destinations)
+        //                            select service
+        //                        )
+        //                        .AsNoTracking()
+        //                        .ToListAsync();
+
+        //                        var matchingSurface = surfaceService
+        //                            .Where(s => s.Destinations
+        //                                .Split(',', StringSplitOptions.RemoveEmptyEntries)
+        //                                .Select(d => d.Trim().ToLower())
+        //                                .Contains(destinationCity.ToLower()))
+        //                            .OrderBy(s => s.Charges)
+        //                            .FirstOrDefault();
+
+        //                        if (matchingSurface != null)
+        //                            p2pCost = Math.Max(
+        //                                50m,
+        //                                Math.Round(matchingSurface.Charges * 0.30m, 2));
+        //                    }
+
+        //                    // Save ShippingDetails with BranchId = 1 (P2P has no courier branch)
+        //                    var p2pShipping = new ShippingDetails
+        //{
+        //    OrderId = newOrder.OrderId,
+        //    StoreOrderId = storeOrder.StoreOrderId,
+        //    BranchId = null,
+        //    ShippingType = "P2P",
+        //    EstimatedDays = estimatedDays,
+        //    Cost = p2pCost,
+        //    TrackingId = "",
+        //    ShippingStatus = "Pending",
+        //    DeliveryAddress = deliveryAddress,
+        //    TransporterRegId = shippingSelection.TransporterRegId,
+        //    TransporterPlanId = shippingSelection.TransporterPlanId 
+        //};
+
+        //                    shippingList.Add(p2pShipping);
+        //                }
+        //                else
+        //                {
+        //                    // ─── STANDARD / EXPRESS PATH (existing logic unchanged) ────────────
+        //                    var branch = await _context.CourierBranches
+        //                        .FirstOrDefaultAsync(b => b.BranchId == shippingSelection.BranchId);
+
+        //                    if (branch == null)
+        //                        throw new Exception($"Branch not found: {shippingSelection.BranchId}");
+
+        //                    string dbShippingMode = shippingSelection.ShippingType?.Trim().ToLower() switch
+        //                    {
+        //                        "standard" => "Surface",
+        //                        "express" => "Air",
+        //                        _ => throw new Exception($"Invalid shipping type: {shippingSelection.ShippingType}")
+        //                    };
+
+        //                    var service = await _context.CourierBranchServices
+        //                        .FirstOrDefaultAsync(s =>
+        //                            s.BranchId == shippingSelection.BranchId &&
+        //                            s.ShippingMode == dbShippingMode);
+
+        //                    if (service == null)
+        //                        throw new Exception("Courier service configuration not found.");
+
+        //                    var shipping = new ShippingDetails
+        //                    {
+        //                        OrderId = newOrder.OrderId,
+        //                        StoreOrderId = storeOrder.StoreOrderId,
+        //                        BranchId = branch.BranchId,
+        //                        ShippingType = shippingSelection.ShippingType?.Trim().ToLower() switch
+        //                        {
+        //                            "standard" => "Standard",
+        //                            "express" => "Express",
+        //                            _ => shippingSelection.ShippingType
+        //                        },
+        //                        EstimatedDays = service.EstimateDays ?? 0,
+        //                        Cost = service.Charges,
+        //                        TrackingId = "",
+        //                        ShippingStatus = "Pending",
+        //                        DeliveryAddress = deliveryAddress
+        //                    };
+
+        //                    shippingList.Add(shipping);
+        //                }
+        //            }
+
+        //            // Save storeOrders again (because we updated CourierType for P2P above)
+        //            await _context.SaveChangesAsync();
+
+        //            _context.ShippingDetails.AddRange(shippingList);
+        //            await _context.SaveChangesAsync();
+
+        //            return newOrder.OrderId;
+        //        }
 
         //---------------------------------------------------------------------------------------------------------------------------------------------------------------------------//
-        //For multiple transprter selection
+
         public async Task<int> CreateOrderAsync(CreateOrderRequestddto request)
         {
             // ✅ OPTIONAL (recommended): one transaction for the whole order
@@ -627,6 +632,36 @@ namespace mytown.DataAccess.Repositories
                     .FirstOrDefaultAsync();
             }
 
+            // ✅ NEW (L1): the shopper's pincode, same three sources as the address
+            string? deliveryPin;
+
+            if (!request.IsGuestOrder)
+            {
+                if (selectedAltAddressId.HasValue)
+                {
+                    deliveryPin = await _context.ShopperAlternateAddresses
+                        .Where(a => a.AltAddressId == selectedAltAddressId.Value)
+                        .Select(a => a.AltPostalCode)
+                        .FirstOrDefaultAsync();
+                }
+                else
+                {
+                    deliveryPin = await _context.ShopperRegisters
+                        .Where(s => s.ShopperRegId == request.ShopperRegId)
+                        .Select(s => s.PostalCode)
+                        .FirstOrDefaultAsync();
+                }
+            }
+            else
+            {
+                deliveryPin = await _context.GuestRegisters
+                    .Where(g => g.GuestRegId == request.GuestRegId)
+                    .Select(g => g.PostalCode)
+                    .FirstOrDefaultAsync();
+            }
+            deliveryPin = deliveryPin?.Trim();
+            // ✅ END NEW (L1)
+
             // 5️⃣ STORE ORDERS
             var groupedStores = items.GroupBy(c => (int)c.BusRegId);
             var storeOrders = new List<StoreOrder>();
@@ -684,7 +719,8 @@ namespace mytown.DataAccess.Repositories
             // ✅ NEW (E2) ------------------------------------------------------------
             var bookingNow = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, "India Standard Time");
             var p2pChains = new Dictionary<int, List<TransporterTravelPlan>>();   // StoreOrderId -> chain of plans
-            // ✅ END NEW -------------------------------------------------------------
+            var localMatchPin = new Dictionary<int, string>();     // ✅ NEW (L2): StoreOrderId -> pincode, same-pincode local orders
+                                                                   // ✅ END NEW -------------------------------------------------------------
 
             // 8️⃣ SHIPPING
             var shippingList = new List<ShippingDetails>();
@@ -727,6 +763,54 @@ namespace mytown.DataAccess.Repositories
 
                     continue;   // skip P2P / courier logic
                 }
+
+                // ✅ NEW (L3) ─── SAME PINCODE: LOCAL DELIVERY (no hub) ───────────────
+                if (shippingSelection.ShippingType?.Trim().ToLower() == "p2p" && shippingSelection.IsLocalDelivery)
+                {
+                    var localStore = await _context.BusinessRegisters
+                        .AsNoTracking()
+                        .FirstOrDefaultAsync(b => b.BusRegId == storeOrder.StoreId);
+
+                    var storePin = localStore?.PostalCode?.Trim();
+
+                    // checked again on the server: store and shopper must really be in the same pincode
+                    if (string.IsNullOrWhiteSpace(storePin) || string.IsNullOrWhiteSpace(deliveryPin) ||
+                        !string.Equals(storePin, deliveryPin, StringComparison.OrdinalIgnoreCase))
+                        throw new Exception("Local delivery is available only when the store and delivery pincodes are the same.");
+
+                    var localWeight = await _localRepo.GetStoreOrderWeightAsync(storeOrder.StoreOrderId);
+                    if (localWeight <= 0)
+                        throw new Exception("Package weight is not available for this order.");
+
+                    // availability check only; the slot is taken after the shipping rows are saved (L6)
+                    var localCheck = await _localRepo.FindMatchesAsync(
+                        storePin, localWeight, bookingNow.Date, bookingNow.TimeOfDay,
+                        LocalMaxPackagesPerSlot, LocalActiveStatuses, take: 1);
+
+                    if (localCheck.Count == 0)
+                        throw new Exception("Local delivery is no longer available. Please choose another shipping option.");
+
+                    var lm = localCheck[0];
+                    localMatchPin[storeOrder.StoreOrderId] = storePin;
+
+                    shippingList.Add(new ShippingDetails
+                    {
+                        OrderId = newOrder.OrderId,
+                        StoreOrderId = storeOrder.StoreOrderId,
+                        BranchId = null,
+                        ShippingType = "P2P",
+                        EstimatedDays = Math.Max(1, (lm.SlotDate.Date - bookingNow.Date).Days),
+                        Cost = LocalDeliveryCharge,                 // Rs 25, forced on the backend
+                        TrackingId = "",
+                        ShippingStatus = "Pending",
+                        DeliveryAddress = deliveryAddress,
+                        TransporterRegId = null,                    // no transporter on the shipping row: no origin hub row
+                        TransporterPlanId = null
+                    });
+
+                    continue;   // skip the travel plan logic
+                }
+                // ✅ END NEW (L3)
 
                 // ─── P2P PATH ──────────────────────────────────────────────────────────
                 if (shippingSelection.ShippingType?.Trim().ToLower() == "p2p")
@@ -830,7 +914,10 @@ namespace mytown.DataAccess.Repositories
                     // ✅ NEW (E4) --------------------------------------------------------
                     if (chain.Count > 1)
                         p2pCost = 50m * chain.Count;      // 100 for 2 hops, 150 for 3 hops, same as shown to the shopper
-                    // ✅ END NEW ---------------------------------------------------------
+                                                          // ✅ END NEW ---------------------------------------------------------
+
+                    // ✅ NEW (L4): Rs 25 for the local delivery at the shopper's hub (75, 125 or 175 in total)
+                    p2pCost += LocalDeliveryCharge;
 
                     // Save ShippingDetails with BranchId = 1 (P2P has no courier branch)
                     var p2pShipping = new ShippingDetails
@@ -903,17 +990,81 @@ namespace mytown.DataAccess.Repositories
 
             // ✅ NEW (E5) ------------------------------------------------------------
             // one set of leg rows for every P2P shipment (a single transporter gets one leg)
-            foreach (var s in shippingList.Where(x => x.ShippingType == "P2P"))
+            foreach (var s in shippingList.Where(x => x.ShippingType == "P2P" && p2pChains.ContainsKey(x.StoreOrderId)))   // ✅ changed (L5): local orders have no chain
                 _context.OrderTransportLegs.AddRange(BuildLegs(s, p2pChains[s.StoreOrderId]));
             // ✅ END NEW -------------------------------------------------------------
 
             await _context.SaveChangesAsync();     // shipping rows and legs saved together
 
+            // ✅ NEW (L6): same-pincode orders: take the slot, save the request and the local leg (shipping_detail_id exists now)
+            foreach (var s in shippingList.Where(x => localMatchPin.ContainsKey(x.StoreOrderId)))
+            {
+                var pin = localMatchPin[s.StoreOrderId];
+                var weight = await _localRepo.GetStoreOrderWeightAsync(s.StoreOrderId);
+
+                // a few candidates, in case a slot fills up between the check above and now
+                var candidates = await _localRepo.FindMatchesAsync(
+                    pin, weight, bookingNow.Date, bookingNow.TimeOfDay,
+                    LocalMaxPackagesPerSlot, LocalActiveStatuses, take: 5);
+
+                bool taken = false;
+
+                foreach (var m in candidates)
+                {
+                    var req = new TransporterLocalPlanRequest
+                    {
+                        LocalPlanId = m.LocalPlanId,
+                        SlotId = m.SlotId,
+                        TransporterRegId = m.TransporterRegId,
+                        StoreOrderId = s.StoreOrderId,
+                        HubId = null,                               // no hub for a same-pincode order
+                        DeliveryPincode = pin,
+                        PackageWeightKg = weight,
+                        PackageSize = null,
+                        Status = "Pending",
+                        CreatedAt = DateTime.UtcNow
+                    };
+
+                    var localLeg = new OrderTransportLeg
+                    {
+                        ShippingDetailId = s.ShippingDetailId,
+                        OrderId = s.OrderId,
+                        StoreOrderId = s.StoreOrderId,
+                        LegNumber = 1,
+                        IsFinalLeg = true,
+                        LegType = "Local",
+                        TransporterPlanId = null,
+                        TransporterRegId = m.TransporterRegId,
+                        LocalPlanId = m.LocalPlanId,
+                        LocalSlotId = m.SlotId,
+                        FromPin = pin,
+                        ToPin = pin,
+                        PlannedStart = m.SlotDate.Date.Add(m.StartTime),
+                        PlannedArrival = m.SlotDate.Date.Add(m.EndTime),
+                        LegStatus = "Assigned",
+                        HubStatus = "New order",
+                        LegCost = LocalDeliveryCharge
+                    };
+
+                    if (await _localRepo.AddRequestAndLegIfSlotFreeAsync(
+                            req, localLeg, LocalMaxPackagesPerSlot, LocalActiveStatuses))
+                    {
+                        s.EstimatedDays = Math.Max(1, (m.SlotDate.Date - bookingNow.Date).Days);
+                        taken = true;
+                        break;
+                    }
+                }
+
+                if (!taken)
+                    throw new Exception("Local delivery slot is no longer available. Please choose another shipping option.");
+            }
+            await _context.SaveChangesAsync();      // saves the EstimatedDays change
+                                                    // ✅ END NEW (L6)
+
             // await tx.CommitAsync();              // ✅ OPTIONAL, only if you added the transaction at the top
 
             return newOrder.OrderId;
         }
-
         public async Task<int> CreateOrderAndOrderDetailsAsync(int shopperRegId)
         {
             // Step 1: Get all cart items for this shopper
@@ -1321,9 +1472,10 @@ namespace mytown.DataAccess.Repositories
         // One leg row per plan. IsFinalLeg is the last leg, decided here and never by the app.
         // Setting ShippingDetails = shipping lets EF fill shipping_detail_id when it saves.
         private List<OrderTransportLeg> BuildLegs(
-            ShippingDetails shipping, List<TransporterTravelPlan> chain)
+    ShippingDetails shipping, List<TransporterTravelPlan> chain)
         {
-            decimal legCost = decimal.Round(shipping.Cost / chain.Count, 2);
+            // ✅ changed (L7): the shipping cost includes Rs 25 for the local delivery, so it is taken out first
+            decimal legCost = decimal.Round((shipping.Cost - LocalDeliveryCharge) / chain.Count, 2);
 
             return chain.Select((plan, i) => new OrderTransportLeg
             {
@@ -1331,7 +1483,7 @@ namespace mytown.DataAccess.Repositories
                 OrderId = shipping.OrderId,
                 StoreOrderId = shipping.StoreOrderId,
                 LegNumber = i + 1,
-                IsFinalLeg = i == chain.Count - 1,
+                IsFinalLeg = false,     // every long-distance leg ends at a hub; the local leg (added later) is the final one
                 TransporterPlanId = plan.PlanId,
                 TransporterRegId = plan.TransporterRegId,
                 FromPin = plan.StartLocationPin,
@@ -1344,7 +1496,7 @@ namespace mytown.DataAccess.Repositories
             }).ToList();
         }
 
-      
+
 
     }
 }

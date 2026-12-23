@@ -1,4 +1,5 @@
 ﻿using Microsoft.AspNetCore.Mvc;
+using mytown.DTOs;
 using mytown.Models;
 using mytown.Models.DTO_s;
 using MyTown.Models;
@@ -30,5 +31,7 @@ namespace mytown.Services.Interfaces
         // Task<(bool Success, string? Error)> SendTransporterHubEmailAsync(string transporteremail, string trasnporteremail, string packagedimensions, [FromBody] HubLoginDto dto);
 
         Task<TransporterContactDto?> GetPickupTransporterAsync(int storeOrderId, string? hubPin);
+
+      //  Task<ServiceResult<LocalPlanRequestResponseDto>?> AutoMatchAfterVerificationAsync(int storeOrderId, int hubId, int stage);
     }
 }

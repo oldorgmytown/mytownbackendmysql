@@ -59,5 +59,8 @@ namespace mytown.DataAccess.Interfaces
         Task AddTransporterNotificationAsync(TransporterDBNotifications notification);
 
         Task<List<OrderTransportLeg>> GetLegsByStoreOrderIdAsync(int storeOrderId);
+
+        Task<string?> GetHubAddressTextAsync(string pin);
+        Task MarkLocalRequestAssignedAsync(int? requestId);
     }
 }

@@ -15,21 +15,7 @@ namespace mytown.Models
         [Column("transporter_reg_id")]
         public int TransporterRegId { get; set; }
 
-        // =========================================================
-        // SCHEDULE  (calendar date + Available From / Until)
-        // =========================================================
-
-        [Required]
-        [Column("plan_date", TypeName = "date")]
-        public DateTime PlanDate { get; set; }
-
-        [Required]
-        [Column("available_from")]
-        public TimeSpan AvailableFrom { get; set; }
-
-        [Required]
-        [Column("available_until")]
-        public TimeSpan AvailableUntil { get; set; }
+        // Dates + times live in transporter_local_plan_slots (one plan can have many slots)
 
         // =========================================================
         // SERVICE AREA  (radius slider + map centre)
@@ -95,5 +81,7 @@ namespace mytown.Models
         public TransporterRegister? TransporterRegister { get; set; }
 
         public ICollection<TransporterLocalPlanPincode> Pincodes { get; set; } = new List<TransporterLocalPlanPincode>();
+
+        public ICollection<TransporterLocalPlanSlot> Slots { get; set; } = new List<TransporterLocalPlanSlot>();
     }
 }

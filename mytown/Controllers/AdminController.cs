@@ -606,5 +606,17 @@ public async Task<IActionResult> GetBusinessLocationCounts()
             var result = await _adminService.GetAllServiceEnquiriesAsync();
             return Ok(result);
         }
+
+        // GET api/admin/local-plans?transporterRegId=7&planStatus=Available&page=1&pageSize=50
+        [HttpGet("local-plans")]
+        public async Task<IActionResult> GetLocalPlans(
+            [FromQuery] int? transporterRegId,
+            [FromQuery] string? planStatus,
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 50)
+        {
+            var result = await _adminService.GetLocalPlansAsync(transporterRegId, planStatus, page, pageSize);
+            return Ok(result);
+        }
     }
 }
