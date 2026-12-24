@@ -778,13 +778,13 @@ namespace mytown.DataAccess.Repositories
                         !string.Equals(storePin, deliveryPin, StringComparison.OrdinalIgnoreCase))
                         throw new Exception("Local delivery is available only when the store and delivery pincodes are the same.");
 
-                    var localWeight = await _localRepo.GetStoreOrderWeightAsync(storeOrder.StoreOrderId);
-                    if (localWeight <= 0)
-                        throw new Exception("Package weight is not available for this order.");
+                    //var localWeight = await _localRepo.GetStoreOrderWeightAsync(storeOrder.StoreOrderId);
+                    //if (localWeight <= 0)
+                    //    throw new Exception("Package weight is not available for this order.");
 
                     // availability check only; the slot is taken after the shipping rows are saved (L6)
                     var localCheck = await _localRepo.FindMatchesAsync(
-                        storePin, localWeight, bookingNow.Date, bookingNow.TimeOfDay,
+                        storePin, 0m , bookingNow.Date, bookingNow.TimeOfDay,
                         LocalMaxPackagesPerSlot, LocalActiveStatuses, take: 1);
 
                     if (localCheck.Count == 0)
