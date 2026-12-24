@@ -1050,6 +1050,7 @@ namespace mytown.DataAccess.Repositories
                             req, localLeg, LocalMaxPackagesPerSlot, LocalActiveStatuses))
                     {
                         s.EstimatedDays = Math.Max(1, (m.SlotDate.Date - bookingNow.Date).Days);
+                        s.TransporterRegId = m.TransporterRegId;
                         taken = true;
                         break;
                     }
