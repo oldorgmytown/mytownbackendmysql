@@ -747,17 +747,15 @@ namespace mytown.Services
             bool isFinal = dto.NewStatus == "Delivered" && leg.IsFinalLeg;
 
             if (dto.NewStatus == "Delivered")
-            {
                 leg.DeliveredAt = DateTime.UtcNow;
 
-                // the local leg is the final stretch: the shopper sees every status (PickedUp, InTransit, Delivered)
-                if (shipping != null && leg.IsFinalLeg)
-                {
-                    shipping.ShippingStatus = dto.NewStatus;
+            // the local leg is the final stretch: the shopper sees every status (PickedUp, InTransit, Delivered)
+            if (shipping != null && leg.IsFinalLeg)
+            {
+                shipping.ShippingStatus = dto.NewStatus;
 
-                    if (dto.NewStatus == "Delivered")
-                        shipping.DeliveredDate = DateTime.UtcNow;
-                }
+                if (dto.NewStatus == "Delivered")
+                    shipping.DeliveredDate = DateTime.UtcNow;
             }
 
             // notifications (saved in the same SaveChanges)
