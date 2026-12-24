@@ -52,6 +52,9 @@ namespace mytown.DataAccess.Repositories
                 .ToListAsync();
         }
 
+        // Hub order list: same-pincode (local only) orders are kept out of the ORIGIN hub rows.
+        // The only change is the 3 lines marked "✅ NEW" in section A.
+
         public async Task<List<HubStoreOrderListDto>> GetTransporterStoreOrdersAsync(int? hubId, int? month, int? year)
         {
             string? hubPin = null;
@@ -81,6 +84,9 @@ namespace mytown.DataAccess.Repositories
                 from tp in tpGroup.DefaultIfEmpty()
 
                 where sd.TransporterRegId != null
+                   // ✅ NEW: a same-pincode order is delivered by a local transporter straight from the store, no hub
+                   && !_context.OrderTransportLegs.Any(l =>
+                          l.StoreOrderId == so.StoreOrderId && l.LegType == "Local" && l.LegNumber == 1)
                    && o.OrderStatus == "Paid"
                    && (hubPin == null || b.PostalCode == hubPin)
                    && (!year.HasValue || o.OrderDate.Year == year.Value)
@@ -208,7 +214,7 @@ namespace mytown.DataAccess.Repositories
                 .OrderByDescending(x => x.StoreOrderId)
                 .ThenBy(x => x.LegNumber)
                 .ToList();
-        
+
         }
 
         //public async Task<List<HubStoreOrderListDto>> GetTransporterStoreOrdersAsync(int? hubId, int? month, int? year)
@@ -221,149 +227,149 @@ namespace mytown.DataAccess.Repositories
         //            .Select(h => h.Pin)
         //            .FirstOrDefaultAsync();
 
-            //        if (string.IsNullOrWhiteSpace(hubPin))
-            //            return new List<HubStoreOrderListDto>();
+        //        if (string.IsNullOrWhiteSpace(hubPin))
+        //            return new List<HubStoreOrderListDto>();
 
-            //        hubPin = hubPin.Trim();
-            //    }
+        //        hubPin = hubPin.Trim();
+        //    }
 
-            //    var rows = await (
-            //        from sd in _context.ShippingDetails
-            //        join so in _context.StoreOrders on sd.StoreOrderId equals so.StoreOrderId
-            //        join o in _context.Orders on so.OrderId equals o.OrderId
-            //        join b in _context.BusinessRegisters on so.StoreId equals b.BusRegId
-            //        join t in _context.TransporterRegisters on sd.TransporterRegId equals t.TransporterRegId
+        //    var rows = await (
+        //        from sd in _context.ShippingDetails
+        //        join so in _context.StoreOrders on sd.StoreOrderId equals so.StoreOrderId
+        //        join o in _context.Orders on so.OrderId equals o.OrderId
+        //        join b in _context.BusinessRegisters on so.StoreId equals b.BusRegId
+        //        join t in _context.TransporterRegisters on sd.TransporterRegId equals t.TransporterRegId
 
-            //        join tp in _context.TransporterTravelPlans
-            //            on sd.TransporterPlanId equals tp.PlanId into tpGroup
-            //        from tp in tpGroup.DefaultIfEmpty()
+        //        join tp in _context.TransporterTravelPlans
+        //            on sd.TransporterPlanId equals tp.PlanId into tpGroup
+        //        from tp in tpGroup.DefaultIfEmpty()
 
-            //        where sd.TransporterRegId != null
-            //        && o.OrderStatus == "Paid"
-            //              && (hubPin == null || b.PostalCode == hubPin)
-            //              && (!year.HasValue || o.OrderDate.Year == year.Value)
-            //              && (!month.HasValue || o.OrderDate.Month == month.Value)
-            //        orderby so.StoreOrderId descending
-            //        select new
-            //        {
-            //            so.StoreOrderId,
-            //            so.OrderId,
-            //            OrderDate = o.OrderDate,
-            //            so.Storeorder_Status,
-            //            t.TransporterRegId,
-            //            t.TransporterName,
-            //            PickupDate = tp != null ? tp.StartDate : (DateTime?)null,
-            //            EstimatedDeliveryDate = tp != null ? tp.ArrivalDate : (DateTime?)null,
-            //            StoreId = b.BusRegId,
-            //            b.BusinessName,
-            //            b.Town,
-            //            b.BusinessCity,
+        //        where sd.TransporterRegId != null
+        //        && o.OrderStatus == "Paid"
+        //              && (hubPin == null || b.PostalCode == hubPin)
+        //              && (!year.HasValue || o.OrderDate.Year == year.Value)
+        //              && (!month.HasValue || o.OrderDate.Month == month.Value)
+        //        orderby so.StoreOrderId descending
+        //        select new
+        //        {
+        //            so.StoreOrderId,
+        //            so.OrderId,
+        //            OrderDate = o.OrderDate,
+        //            so.Storeorder_Status,
+        //            t.TransporterRegId,
+        //            t.TransporterName,
+        //            PickupDate = tp != null ? tp.StartDate : (DateTime?)null,
+        //            EstimatedDeliveryDate = tp != null ? tp.ArrivalDate : (DateTime?)null,
+        //            StoreId = b.BusRegId,
+        //            b.BusinessName,
+        //            b.Town,
+        //            b.BusinessCity,
 
-            //            HubStatusDb = _context.HubStoreOrderVerifications
-            //                .Where(v => v.StoreOrderId == so.StoreOrderId)
-            //                .Select(v => v.HubStatus)
-            //                .FirstOrDefault()
-            //        }
-            //    ).AsNoTracking().ToListAsync();
+        //            HubStatusDb = _context.HubStoreOrderVerifications
+        //                .Where(v => v.StoreOrderId == so.StoreOrderId)
+        //                .Select(v => v.HubStatus)
+        //                .FirstOrDefault()
+        //        }
+        //    ).AsNoTracking().ToListAsync();
 
-            //    return rows.Select(r => new HubStoreOrderListDto
-            //    {
-            //        StoreOrderId = r.StoreOrderId,
-            //        OrderId = r.OrderId,
-            //        OrderDate = r.OrderDate,
-            //        OrderStatus =
-            //            r.Storeorder_Status == "Pending" ? "New" :
-            //            r.Storeorder_Status == "Delivered" ? "Completed" :
-            //            "In Progress",
+        //    return rows.Select(r => new HubStoreOrderListDto
+        //    {
+        //        StoreOrderId = r.StoreOrderId,
+        //        OrderId = r.OrderId,
+        //        OrderDate = r.OrderDate,
+        //        OrderStatus =
+        //            r.Storeorder_Status == "Pending" ? "New" :
+        //            r.Storeorder_Status == "Delivered" ? "Completed" :
+        //            "In Progress",
 
-            //        TransporterRegId = r.TransporterRegId,
-            //        TransporterName = r.TransporterName,
-            //        PickupDate = r.PickupDate,
-            //        EstimatedDeliveryDate = r.EstimatedDeliveryDate,
+        //        TransporterRegId = r.TransporterRegId,
+        //        TransporterName = r.TransporterName,
+        //        PickupDate = r.PickupDate,
+        //        EstimatedDeliveryDate = r.EstimatedDeliveryDate,
 
-            //        StoreId = r.StoreId,
-            //        StoreName = r.BusinessName,
-            //        StoreLocation = r.Town + ", " + r.BusinessCity,
+        //        StoreId = r.StoreId,
+        //        StoreName = r.BusinessName,
+        //        StoreLocation = r.Town + ", " + r.BusinessCity,
 
-            //        HubStatus = r.HubStatusDb ?? "New"
-            //    }).ToList();
-            //}
+        //        HubStatus = r.HubStatusDb ?? "New"
+        //    }).ToList();
+        //}
 
-            //public async Task<List<HubSenderOrderListDto>> GetTransporterSenderOrdersAsync(int? hubId, int? month, int? year)
-            //{
-            //    string? hubPin = null;
-            //    if (hubId.HasValue)
-            //    {
-            //        hubPin = await _context.HubDetails
-            //            .Where(h => h.HubId == hubId.Value)
-            //            .Select(h => h.Pin)
-            //            .FirstOrDefaultAsync();
+        //public async Task<List<HubSenderOrderListDto>> GetTransporterSenderOrdersAsync(int? hubId, int? month, int? year)
+        //{
+        //    string? hubPin = null;
+        //    if (hubId.HasValue)
+        //    {
+        //        hubPin = await _context.HubDetails
+        //            .Where(h => h.HubId == hubId.Value)
+        //            .Select(h => h.Pin)
+        //            .FirstOrDefaultAsync();
 
-            //        if (string.IsNullOrWhiteSpace(hubPin))
-            //            return new List<HubSenderOrderListDto>();
+        //        if (string.IsNullOrWhiteSpace(hubPin))
+        //            return new List<HubSenderOrderListDto>();
 
-            //        hubPin = hubPin.Trim();
-            //    }
+        //        hubPin = hubPin.Trim();
+        //    }
 
-            //    var rows = await (
-            //        from so in _context.SenderOrders
-            //        join s in _context.SenderRegisters on so.SenderRegId equals s.SenderRegId
-            //        join t in _context.TransporterRegisters on so.TransporterRegId equals t.TransporterRegId
+        //    var rows = await (
+        //        from so in _context.SenderOrders
+        //        join s in _context.SenderRegisters on so.SenderRegId equals s.SenderRegId
+        //        join t in _context.TransporterRegisters on so.TransporterRegId equals t.TransporterRegId
 
-            //        join tp in _context.TransporterTravelPlans
-            //            on so.TransporterPlanId equals tp.PlanId into tpGroup
-            //        from tp in tpGroup.DefaultIfEmpty()
+        //        join tp in _context.TransporterTravelPlans
+        //            on so.TransporterPlanId equals tp.PlanId into tpGroup
+        //        from tp in tpGroup.DefaultIfEmpty()
 
-            //        where so.TransporterRegId != null
-            //              && so.OrderStatus == "Booked"
-            //              && (hubPin == null || so.PickupPincode == hubPin)
-            //              && (!year.HasValue || so.CreatedAt.Year == year.Value)
-            //              && (!month.HasValue || so.CreatedAt.Month == month.Value)
-            //        orderby so.SenderOrderId descending
-            //        select new
-            //        {
-            //            so.SenderOrderId,
-            //            OrderDate = so.CreatedAt,
-            //            so.DeliveryStatus,
-            //            t.TransporterRegId,
-            //            t.TransporterName,
-            //            PickupDate = tp != null ? tp.StartDate : so.PickupDate,
-            //            EstimatedDeliveryDate = tp != null ? tp.ArrivalDate : (DateTime?)null,
-            //            so.SenderRegId,
-            //            s.SenderName,
-            //            so.PickupTown,
-            //            so.PickupCity,
+        //        where so.TransporterRegId != null
+        //              && so.OrderStatus == "Booked"
+        //              && (hubPin == null || so.PickupPincode == hubPin)
+        //              && (!year.HasValue || so.CreatedAt.Year == year.Value)
+        //              && (!month.HasValue || so.CreatedAt.Month == month.Value)
+        //        orderby so.SenderOrderId descending
+        //        select new
+        //        {
+        //            so.SenderOrderId,
+        //            OrderDate = so.CreatedAt,
+        //            so.DeliveryStatus,
+        //            t.TransporterRegId,
+        //            t.TransporterName,
+        //            PickupDate = tp != null ? tp.StartDate : so.PickupDate,
+        //            EstimatedDeliveryDate = tp != null ? tp.ArrivalDate : (DateTime?)null,
+        //            so.SenderRegId,
+        //            s.SenderName,
+        //            so.PickupTown,
+        //            so.PickupCity,
 
-            //            HubStatusDb = _context.HubSenderOrderVerifications
-            //                .Where(v => v.SenderOrderId == so.SenderOrderId)
-            //                .Select(v => v.HubStatus)
-            //                .FirstOrDefault()
-            //        }
-            //    ).AsNoTracking().ToListAsync();
+        //            HubStatusDb = _context.HubSenderOrderVerifications
+        //                .Where(v => v.SenderOrderId == so.SenderOrderId)
+        //                .Select(v => v.HubStatus)
+        //                .FirstOrDefault()
+        //        }
+        //    ).AsNoTracking().ToListAsync();
 
-            //    return rows.Select(r => new HubSenderOrderListDto
-            //    {
-            //        SenderOrderId = r.SenderOrderId,
-            //        OrderDate = r.OrderDate,
-            //        OrderStatus =
-            //            r.DeliveryStatus == "Pending" ? "New" :
-            //            r.DeliveryStatus == "Delivered" ? "Completed" :
-            //            "In Progress",
+        //    return rows.Select(r => new HubSenderOrderListDto
+        //    {
+        //        SenderOrderId = r.SenderOrderId,
+        //        OrderDate = r.OrderDate,
+        //        OrderStatus =
+        //            r.DeliveryStatus == "Pending" ? "New" :
+        //            r.DeliveryStatus == "Delivered" ? "Completed" :
+        //            "In Progress",
 
-            //        TransporterRegId = r.TransporterRegId,
-            //        TransporterName = r.TransporterName,
-            //        PickupDate = r.PickupDate,
-            //        EstimatedDeliveryDate = r.EstimatedDeliveryDate,
+        //        TransporterRegId = r.TransporterRegId,
+        //        TransporterName = r.TransporterName,
+        //        PickupDate = r.PickupDate,
+        //        EstimatedDeliveryDate = r.EstimatedDeliveryDate,
 
-            //        SenderRegId = r.SenderRegId,
-            //        SenderName = r.SenderName,
-            //        SenderLocation = r.PickupTown + ", " + r.PickupCity,
+        //        SenderRegId = r.SenderRegId,
+        //        SenderName = r.SenderName,
+        //        SenderLocation = r.PickupTown + ", " + r.PickupCity,
 
-            //        HubStatus = r.HubStatusDb ?? "New"
-            //    }).ToList();
-            //}
+        //        HubStatus = r.HubStatusDb ?? "New"
+        //    }).ToList();
+        //}
 
-            //---------------Latest code to show multiple hops based on hub----------------//
+        //---------------Latest code to show multiple hops based on hub----------------//
 
         public async Task<List<HubSenderOrderListDto>> GetTransporterSenderOrdersAsync(int? hubId, int? month, int? year)
         {
