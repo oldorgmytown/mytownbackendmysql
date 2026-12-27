@@ -388,10 +388,9 @@ return created;
 
                 var matchingTransporter = await FindMatchingTransporterByPincodeAsync(store.PostalCode, pincode, totalweightkg);
 
-
                 if (matchingTransporter != null)
                 {
-                    if (!matchingTransporter.IsLocalDelivery)
+                    if (!matchingTransporter.IsLocalDelivery && matchingTransporter.HopCount <= 1)
                     {
                         decimal basePrice = cheapestSurface?.Cost
                             ?? fastestAir?.Cost
@@ -400,9 +399,10 @@ return created;
                         decimal p2pCost = Math.Round(basePrice * 0.50m, 2);
                         p2pCost = Math.Max(p2pCost, 50m);
 
-                        matchingTransporter.Cost = p2pCost + LocalDeliveryCharge;   // intercity: +Rs 25 for the local delivery
+                        matchingTransporter.Cost = p2pCost + LocalDeliveryCharge;
                     }
-                    // local delivery: keep the Rs 25 set by the matching
+                    // local delivery: keep the Rs 25 from the matching
+                    // multi-transporter (HopCount > 1): keep the matching's price (per-transporter cost x count + 25)
 
                     matchingTransporter.ShippingMode = "P2P";
                     selectedCouriers.Add(matchingTransporter);
