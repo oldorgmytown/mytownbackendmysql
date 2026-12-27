@@ -671,7 +671,7 @@ return created;
             {
                 BranchId = 0,
                 ShippingMode = "P2P",
-                Cost = CostPerLeg * legs.Count,                 // 50, 100 or 150
+                Cost = (CostPerLeg * legs.Count) + LocalDeliveryCharge,   // 50 per transporter + Rs 25 local delivery               // 50, 100 or 150
                 HopCount = legs.Count,
                 MaxDeliveryDays = estimatedDays,
                 DeliveryDaysRange = estimatedDays <= 1 ? "Same day / Next day" : $"{estimatedDays} days",
