@@ -2,6 +2,7 @@
 using mytown.DataAccess.Interfaces;
 using mytown.Models.DTO_s;
 using mytown.Models.mytown.DataAccess;
+using MyTown.Models; 
 
 namespace mytown.DataAccess.Repositories
 {
@@ -68,6 +69,22 @@ namespace mytown.DataAccess.Repositories
                 })
                 .ToListAsync();
 
+            // Rating and review count for the top products
+            var topIdsLong = topProductIds.Select(id => (long)id).ToList();
+
+            var reviewStats = await _context.Set<ProductReview>()
+                .Where(r => topIdsLong.Contains(r.ProductId)
+                            && r.Status == "Approved"
+                            && r.Rating != null)
+                .GroupBy(r => r.ProductId)
+                .Select(g => new
+                {
+                    ProductId = g.Key,
+                    Rating = g.Average(r => r.Rating),
+                    Count = g.Count()
+                })
+                .ToDictionaryAsync(x => x.ProductId);
+
             // Step 4: Filter best variant in memory and map DTO
             var result = products
                 .Where(x =>
@@ -97,10 +114,22 @@ namespace mytown.DataAccess.Repositories
 
                     TotalOrders = topProducts
                         .First(tp => tp.ProductId == (int)x.Product.ProductId)
-                        .TotalOrders
+                        .TotalOrders,
+
+                    Quantity = (int)x.Variant.StockQuantity,
+                    VariantCount = products.Count(y => y.Product.ProductId == x.Product.ProductId)
                 })
                 .OrderByDescending(x => x.TotalOrders)
                 .ToList();
+
+            foreach (var item in result)
+            {
+                if (reviewStats.TryGetValue(item.ProductId, out var stats))
+                {
+                    item.Rating = Math.Round(stats.Rating ?? 0, 1);
+                    item.ReviewCount = stats.Count;
+                }
+            }
 
             return result;
         }
@@ -183,10 +212,10 @@ namespace mytown.DataAccess.Repositories
         }
 
         public async Task<List<AvailableTransporterDto>> GetAvailableTransportersAsync(
-     string startTown,
-     string startCity,
-     string destinationTown,
-     string destinationCity)
+            string startTown,
+            string startCity,
+            string destinationTown,
+            string destinationCity)
         {
             return await (
                 from tp in _context.TransporterTravelPlans
