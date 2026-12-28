@@ -1004,7 +1004,7 @@ namespace mytown.DataAccess.Repositories
 
                 // a few candidates, in case a slot fills up between the check above and now
                 var candidates = await _localRepo.FindMatchesAsync(
-                    pin, weight, bookingNow.Date, bookingNow.TimeOfDay,
+                    pin, 0m, bookingNow.Date, bookingNow.TimeOfDay,
                     LocalMaxPackagesPerSlot, LocalActiveStatuses, take: 5);
 
                 bool taken = false;
@@ -1021,7 +1021,7 @@ namespace mytown.DataAccess.Repositories
                         DeliveryPincode = pin,
                         PackageWeightKg = weight,
                         PackageSize = null,
-                        Status = "Pending",
+                        Status = "Assigned",
                         CreatedAt = DateTime.UtcNow
                     };
 
