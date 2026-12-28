@@ -975,12 +975,31 @@ namespace mytown.DataAccess.Repositories
                 .ToListAsync();
 
             OrderTransportLeg? pickupLeg = null;
-            int stage = 0;                                   // 0 = origin hub, k = hub after leg k
+            OrderTransportLeg? arrivedLeg = null;   // set only when the package is waiting at the last hub
+            int stage = 0;                          // 0 = origin hub, k = hub after leg k
 
             if (legs.Count > 0)
             {
-                pickupLeg = legs.FirstOrDefault(l => l.LegStatus != "Delivered") ?? legs.Last();
-                stage = pickupLeg.LegNumber - 1;
+                pickupLeg = legs.FirstOrDefault(l => l.LegStatus != "Delivered");
+
+                if (pickupLeg != null)
+                {
+                    stage = pickupLeg.LegNumber - 1;
+                }
+                else
+                {
+                    var lastLeg = legs.Last();
+                    if (lastLeg.LegType != "Local")
+                    {
+                        arrivedLeg = lastLeg;            // last hub, no local leg yet
+                        stage = lastLeg.LegNumber;
+                    }
+                    else
+                    {
+                        pickupLeg = lastLeg;             // everything delivered, including the local leg
+                        stage = lastLeg.LegNumber - 1;
+                    }
+                }
             }
 
             // order, store and the first transporter ids (the transporter and plan joins are removed here)
