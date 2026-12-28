@@ -19,5 +19,10 @@
         public string ImageName { get; set; }
 
         public int TotalOrders { get; set; }
+
+        public decimal Rating { get; set; }
+        public int ReviewCount { get; set; }
+        public int Quantity { get; set; }
+        public int VariantCount { get; set; }
     }
 }
