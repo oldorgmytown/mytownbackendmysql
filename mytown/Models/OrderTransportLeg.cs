@@ -80,7 +80,7 @@ namespace mytown.Models
 
         // "Travel" (long-distance leg) or "Local" (hub to the shopper's door)
         [Column("leg_type", TypeName = "varchar(20)")]
-        public string LegType { get; set; } = "Local";
+        public string LegType { get; set; } = "Travel";
 
         // only for LOCAL legs
         [Column("local_plan_id")]
