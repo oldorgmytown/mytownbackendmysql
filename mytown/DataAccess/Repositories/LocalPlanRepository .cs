@@ -221,7 +221,7 @@ namespace mytown.Repositories
         {
             return await (
                 from od in _context.OrderDetails
-                join sku in _context.Sku_ProductVariants on od.SkuId equals sku.SkuId
+                join sku in _context.ProductVariantsNew on od.SkuId equals sku.SkuId
                 where od.StoreOrderId == storeOrderId
                 select (sku.Weight ?? 0) * od.Quantity
             ).SumAsync();

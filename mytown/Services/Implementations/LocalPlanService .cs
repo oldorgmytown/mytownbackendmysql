@@ -465,7 +465,7 @@ namespace mytown.Services
                 DeliveryPincode = pin,
                 PackageWeightKg = dto.PackageWeightKg,
                 PackageSize = string.IsNullOrWhiteSpace(dto.PackageSize) ? null : dto.PackageSize.Trim(),
-                Status = "Pending",
+                Status = "Assigned",
                 CreatedAt = DateTime.UtcNow
             };
 
@@ -540,13 +540,13 @@ namespace mytown.Services
 
             // ---- 3. package details ----
             var pin = last.ToPin.Trim();
-            var weight = await _repo.GetStoreOrderWeightAsync(storeOrderId);
-            if (weight <= 0)
-                return FailRequest("Package weight is not available for this order.");
+            //var weight = await _repo.GetStoreOrderWeightAsync(storeOrderId);
+            //if (weight <= 0)
+            //    return FailRequest("Package weight is not available for this order.");
 
             // ---- 4. find the earliest match and try to take it ----
             var matches = await _repo.FindMatchesAsync(
-                pin, weight, TodayIst, NowIst.TimeOfDay, MaxPackagesPerSlot, ActiveRequestStatuses, take: 5);
+                pin, 0m, TodayIst, NowIst.TimeOfDay, MaxPackagesPerSlot, ActiveRequestStatuses, take: 5);
 
             if (matches.Count == 0)
                 return FailRequest("No local plan is available yet. Please check again after some time.");
@@ -561,9 +561,9 @@ namespace mytown.Services
                     StoreOrderId = storeOrderId,
                     HubId = hubId,
                     DeliveryPincode = pin,
-                    PackageWeightKg = weight,
+                  //  PackageWeightKg = weight,
                     PackageSize = null,
-                    Status = "Pending",
+                    Status = "Assigned",
                     CreatedAt = DateTime.UtcNow
                 };
 
@@ -618,7 +618,7 @@ namespace mytown.Services
                // response.IsNewMatch = true;
 
                 // the match is saved; the email must never undo it
-                bool emailed = await NotifyLocalTransporterAsync(hubId, storeOrderId, m.TransporterRegId, weight);
+                bool emailed = await NotifyLocalTransporterAsync(hubId, storeOrderId, m.TransporterRegId, 0m);
                // response.EmailStatus = emailed ? "Sent" : "Not sent";
 
                 return ServiceResult<LocalPlanRequestResponseDto>.Ok(response);
@@ -747,17 +747,15 @@ namespace mytown.Services
             bool isFinal = dto.NewStatus == "Delivered" && leg.IsFinalLeg;
 
             if (dto.NewStatus == "Delivered")
-            {
                 leg.DeliveredAt = DateTime.UtcNow;
 
-                // the local leg is the final stretch: the shopper sees every status (PickedUp, InTransit, Delivered)
-                if (shipping != null && leg.IsFinalLeg)
-                {
-                    shipping.ShippingStatus = dto.NewStatus;
+            // the local leg is the final stretch: the shopper sees every status (PickedUp, InTransit, Delivered)
+            if (shipping != null && leg.IsFinalLeg)
+            {
+                shipping.ShippingStatus = dto.NewStatus;
 
-                    if (dto.NewStatus == "Delivered")
-                        shipping.DeliveredDate = DateTime.UtcNow;
-                }
+                if (dto.NewStatus == "Delivered")
+                    shipping.DeliveredDate = DateTime.UtcNow;
             }
 
             // notifications (saved in the same SaveChanges)

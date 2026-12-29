@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Authentication.JwtBearer;
+﻿// File: mytown/Program.cs
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using MySqlConnector;
 using mytown.Filters;
@@ -23,7 +24,7 @@ try
     // Create the WebApplication builder
     var builder = WebApplication.CreateBuilder(args);
 
-    //added prod
+    // Azure expects the app on port 80. Do not comment this out.
     builder.WebHost.UseUrls("http://0.0.0.0:80");
 
     // Setup logging

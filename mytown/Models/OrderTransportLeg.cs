@@ -36,7 +36,7 @@ namespace mytown.Models
         [Column("is_final_leg")]
         public bool IsFinalLeg { get; set; }           // true only for the LOCAL leg that delivers to the shopper
 
-        [Required]
+       // [Required]
         // null for a LOCAL leg (it has no travel plan)
         [Column("transporter_plan_id")]
         public int? TransporterPlanId { get; set; }

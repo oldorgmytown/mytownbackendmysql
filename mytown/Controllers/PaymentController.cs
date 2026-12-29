@@ -138,7 +138,17 @@ namespace mytown.Controllers
         {
             var result = await _paymentService.AddRazorpayPaymentAsync(
                 dto.OrderId, dto.RazorpayOrderId, dto.RazorpayPaymentId, dto.RazorpaySignature);
-            await _paymentService.ProcessPostPaymentAsync(dto.OrderId);
+
+            try
+            {
+                await _paymentService.ProcessPostPaymentAsync(dto.OrderId);
+            }
+            catch (Exception ex)
+            {
+                // temporary: shows the real cause in the Response tab
+                return StatusCode(500, new { message = ex.Message, detail = ex.ToString() });
+            }
+
             return Ok(result);
         }
         [HttpGet("stripe-test")]

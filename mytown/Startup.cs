@@ -49,7 +49,7 @@ public class Startup
     private void RegisterDatabase(IServiceCollection services)
     {
         var connectionString = Configuration.GetConnectionString("mysqlConnection");
-        Console.WriteLine($"EF Core Connection String: {connectionString}");
+        // Console.WriteLine($"EF Core Connection String: {connectionString}");
         services.AddDbContext<AppDbContext>(options =>
            options.UseMySql(connectionString, ServerVersion.AutoDetect(connectionString)));
     }

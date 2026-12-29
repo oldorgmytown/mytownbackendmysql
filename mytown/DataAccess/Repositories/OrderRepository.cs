@@ -778,13 +778,13 @@ namespace mytown.DataAccess.Repositories
                         !string.Equals(storePin, deliveryPin, StringComparison.OrdinalIgnoreCase))
                         throw new Exception("Local delivery is available only when the store and delivery pincodes are the same.");
 
-                    var localWeight = await _localRepo.GetStoreOrderWeightAsync(storeOrder.StoreOrderId);
-                    if (localWeight <= 0)
-                        throw new Exception("Package weight is not available for this order.");
+                    //var localWeight = await _localRepo.GetStoreOrderWeightAsync(storeOrder.StoreOrderId);
+                    //if (localWeight <= 0)
+                    //    throw new Exception("Package weight is not available for this order.");
 
                     // availability check only; the slot is taken after the shipping rows are saved (L6)
                     var localCheck = await _localRepo.FindMatchesAsync(
-                        storePin, localWeight, bookingNow.Date, bookingNow.TimeOfDay,
+                        storePin, 0m , bookingNow.Date, bookingNow.TimeOfDay,
                         LocalMaxPackagesPerSlot, LocalActiveStatuses, take: 1);
 
                     if (localCheck.Count == 0)
@@ -1004,7 +1004,7 @@ namespace mytown.DataAccess.Repositories
 
                 // a few candidates, in case a slot fills up between the check above and now
                 var candidates = await _localRepo.FindMatchesAsync(
-                    pin, weight, bookingNow.Date, bookingNow.TimeOfDay,
+                    pin, 0m, bookingNow.Date, bookingNow.TimeOfDay,
                     LocalMaxPackagesPerSlot, LocalActiveStatuses, take: 5);
 
                 bool taken = false;
@@ -1021,7 +1021,7 @@ namespace mytown.DataAccess.Repositories
                         DeliveryPincode = pin,
                         PackageWeightKg = weight,
                         PackageSize = null,
-                        Status = "Pending",
+                        Status = "Assigned",
                         CreatedAt = DateTime.UtcNow
                     };
 
@@ -1050,6 +1050,7 @@ namespace mytown.DataAccess.Repositories
                             req, localLeg, LocalMaxPackagesPerSlot, LocalActiveStatuses))
                     {
                         s.EstimatedDays = Math.Max(1, (m.SlotDate.Date - bookingNow.Date).Days);
+                        s.TransporterRegId = m.TransporterRegId;
                         taken = true;
                         break;
                     }

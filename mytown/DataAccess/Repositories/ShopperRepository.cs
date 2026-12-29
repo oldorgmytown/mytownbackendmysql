@@ -212,6 +212,30 @@ namespace mytown.DataAccess.Repositories
             .Take(limit)
             .ToListAsync();
 
+            var ids = productDtos.Select(p => (long)p.ProductId).ToList();
+
+            var reviewStats = await _context.Set<ProductReview>()
+                .Where(r => ids.Contains(r.ProductId)
+                            && r.Status == "Approved"
+                            && r.Rating != null)
+                .GroupBy(r => r.ProductId)
+                .Select(g => new
+                {
+                    ProductId = g.Key,
+                    Rating = g.Average(r => r.Rating),
+                    Count = g.Count()
+                })
+                .ToDictionaryAsync(x => x.ProductId);
+
+            foreach (var item in productDtos)
+            {
+                if (reviewStats.TryGetValue(item.ProductId, out var stats))
+                {
+                    item.AverageRating = Math.Round(stats.Rating ?? 0, 1);
+                    item.ReviewCount = stats.Count;
+                }
+            }
+
             return productDtos;
         }
         public async Task<IEnumerable<ShopperAlternateAddressDto>> GetAddressesByShopperIdAsync(int shopperRegId)
