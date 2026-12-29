@@ -2038,6 +2038,9 @@ GetCourierRegistersPaginatedAsync(int page, int pageSize, string? search)
                     LocalPlanId = p.LocalPlanId,
                     TransporterRegId = p.TransporterRegId,
                     TransporterName = t.TransporterName,
+                    
+                    Town = t.Town,
+                    City = t.City,
                     PlanStatus = p.PlanStatus,
                     IsActive = p.IsActive,
                     Pincodes = p.Pincodes.Select(x => x.Pincode).ToList(),

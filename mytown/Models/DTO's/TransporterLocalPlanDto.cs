@@ -19,6 +19,9 @@
         public DateTime? LastDate { get; set; }
         public int AssignedPackages { get; set; }       // Pending + Assigned requests
         public DateTime CreatedAt { get; set; }
+        // TransporterLocalPlanDto: add
+        public string? Town { get; set; }
+        public string? City { get; set; }
     }
 
     public class TransporterLocalPlanPageDto

@@ -165,6 +165,11 @@ namespace mytown.Models
             //multiple hop
             public DbSet<OrderTransportLeg> OrderTransportLegs { get; set; }
 
+            //business stripe payout
+            public DbSet<BusinessStripeAccount> BusinessStripeAccounts { get; set; }
+
+            
+
 
 
 
