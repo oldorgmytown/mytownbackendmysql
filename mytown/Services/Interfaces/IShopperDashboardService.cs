@@ -47,5 +47,7 @@ namespace mytown.Services.Interfaces
 
         Task MarkEachShopperNotificationAsReadAsync(int notificationId);
 
+        Task<List<RecommendedStoreDto>> GetRecommendedStoresAsync(int shopperRegId, int pageNumber, int pageSize);
+
     }
 }

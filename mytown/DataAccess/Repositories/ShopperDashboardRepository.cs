@@ -443,6 +443,96 @@ namespace mytown.DataAccess.Repositories
             return result;
         }
 
+        // Recommended stores: bought stores, then bought categories, then rating, then reviews
+        public async Task<List<RecommendedStoreDto>> GetRecommendedStoresAsync(
+            int shopperRegId, int pageNumber, int pageSize)
+        {
+            pageNumber = Math.Max(pageNumber, 1);
+            pageSize = Math.Clamp(pageSize, 1, 50);
+
+            // paid orders of this shopper, per store
+            var myStoreOrders =
+                from so in _context.StoreOrders
+                join o in _context.Orders on so.OrderId equals o.OrderId
+                where o.ShopperRegId == shopperRegId && o.OrderStatus == "Paid"
+                select so;
+
+            var myStores = await myStoreOrders
+                .GroupBy(so => so.StoreId)
+                .Select(g => new { StoreId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.StoreId, x => x.Count);
+
+            var myCategories = await (
+                    from so in myStoreOrders
+                    join s in _context.BusinessRegisters on so.StoreId equals s.BusRegId
+                    group so by s.BusServId into g
+                    select new { BusServId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.BusServId, x => x.Count);
+
+            // store rating = average of its approved product reviews
+            var ratings = await (
+                    from r in _context.ProductReviews
+                    join p in _context.ProductsNew on r.ProductId equals p.ProductId
+                    where r.Status == "Approved" && r.Rating != null
+                    group r by p.BusRegId into g
+                    select new { StoreId = g.Key, Rating = g.Average(x => x.Rating), Count = g.Count() })
+                .ToDictionaryAsync(x => x.StoreId);
+
+            var connections = await _context.BusinessConnections
+                .Where(c => c.Status)
+                .GroupBy(c => c.BusRegId)
+                .Select(g => new { StoreId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.StoreId, x => x.Count);
+
+            // product stores that have a profile
+            var stores = await (
+                    from s in _context.BusinessRegisters
+                    join bp in _context.BusinessProfiles on s.BusRegId equals bp.BusRegId
+                    join bs in _context.BusinessServices on s.BusServId equals bs.BusServId into bsGroup
+                    from bs in bsGroup.DefaultIfEmpty()
+                    where s.BusCatId == 1
+                    select new RecommendedStoreDto
+                    {
+                        BusRegId = s.BusRegId,
+                        StoreName = s.BusinessName,
+                        Tagline = bp.BusinessTagline,
+                        BusServId = s.BusServId,
+                        CategoryName = bs != null ? bs.BusinessServiceName : null,
+                        StoreLogo = bp.LogoPath,
+                        StoreBanner = bp.BannerPath,
+                        Town = s.Town,
+                        City = s.BusinessCity,
+                        State = s.BusinessState,
+                        Country = s.BusinessCountry
+                    })
+                .ToListAsync();
+
+            foreach (var store in stores)
+            {
+                store.MyOrderCount = myStores.GetValueOrDefault(store.BusRegId);
+                store.ConnectionCount = connections.GetValueOrDefault(store.BusRegId);
+
+                if (ratings.TryGetValue(store.BusRegId, out var r))
+                {
+                    store.Rating = Math.Round(r.Rating ?? 0, 1);
+                    store.ReviewCount = r.Count;
+                }
+            }
+
+            // a new shopper has 0 orders, so rating and reviews decide
+            return stores
+                .GroupBy(x => x.BusRegId)
+                .Select(g => g.First())
+                .OrderByDescending(x => x.MyOrderCount)
+                .ThenByDescending(x => myCategories.GetValueOrDefault(x.BusServId))
+                .ThenByDescending(x => x.Rating)
+                .ThenByDescending(x => x.ReviewCount)
+                .ThenBy(x => x.BusRegId)
+                .Skip((pageNumber - 1) * pageSize)
+                .Take(pageSize)
+                .ToList();
+        }
+
         //Get shopper profile details
         public async Task<ShopperDetailsDto?> GetShopperDetailsAsync(int shopperRegId)
         {

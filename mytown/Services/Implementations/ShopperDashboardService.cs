@@ -118,6 +118,13 @@ public async Task<ShopperOrderDetailsDto?> GetShopperOrderDetailsAsync(
         //    return await _shopperRepository.UpdatePasswordAsync(shopper);
         //}
 
+        public async Task<List<RecommendedStoreDto>> GetRecommendedStoresAsync(
+            int shopperRegId, int pageNumber, int pageSize)
+        {
+            return await _shopperdashboardRepository
+                .GetRecommendedStoresAsync(shopperRegId, pageNumber, pageSize);
+        }
+
         // Get notifications
         public async Task<List<ShopperNotificationDto>> GetShopperNotificationsAsync(
             int shopperId, bool onlyUnread)

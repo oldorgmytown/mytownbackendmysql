@@ -170,6 +170,18 @@ public async Task<IActionResult> GetShopperOrderDetails(
         //}
 
 
+        [HttpGet("recommended-stores")]
+        public async Task<IActionResult> GetRecommendedStores(
+            [FromQuery] int shopperRegId,
+            [FromQuery] int pageNumber = 1,
+            [FromQuery] int pageSize = 10)
+        {
+            var result = await _shopperdashboardService
+                .GetRecommendedStoresAsync(shopperRegId, pageNumber, pageSize);
+
+            return Ok(result);
+        }
+
         //Notifications
         [HttpGet("shopper-notifications")]
         public async Task<IActionResult> GetShopperNotifications(

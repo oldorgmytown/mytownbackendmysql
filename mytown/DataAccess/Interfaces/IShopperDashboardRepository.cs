@@ -50,6 +50,8 @@ namespace mytown.DataAccess.Interfaces
             Task MarkAllShopperAsReadAsync(int shopperId);
 
             Task MarkEachShopperNotificationAsReadAsync(int notificationId);
+
+        Task<List<RecommendedStoreDto>> GetRecommendedStoresAsync(int shopperRegId, int pageNumber, int pageSize);
       
     }
 
