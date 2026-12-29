@@ -618,7 +618,7 @@ namespace mytown.Services
                // response.IsNewMatch = true;
 
                 // the match is saved; the email must never undo it
-                bool emailed = await NotifyLocalTransporterAsync(hubId, storeOrderId, m.TransporterRegId, weight);
+                bool emailed = await NotifyLocalTransporterAsync(hubId, storeOrderId, m.TransporterRegId, 0m);
                // response.EmailStatus = emailed ? "Sent" : "Not sent";
 
                 return ServiceResult<LocalPlanRequestResponseDto>.Ok(response);
