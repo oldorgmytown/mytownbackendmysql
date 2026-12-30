@@ -48,6 +48,9 @@ namespace mytown.Models
         [Column("service_type_image")]
         public string? ServiceTypeImage { get; set; }
 
+        [NotMapped]
+        public string? BusinessServiceName { get; set; }
+
 
     }
 }
