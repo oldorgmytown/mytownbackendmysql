@@ -87,5 +87,12 @@ namespace mytown.Services.Interfaces
 
         Task<List<AdminServiceEnquiryDto>> GetAllServiceEnquiriesAsync();
         Task<TransporterLocalPlanPageDto> GetLocalPlansAsync(int? transporterRegId, string? planStatus, int page, int pageSize);
+
+        Task<mytown.Models.DTO_s.AdminLocalPlanDetailsDto?> GetLocalPlanDetailsAsync(int localPlanId);
+
+        Task<mytown.Models.DTO_s.AdminTravelPlanPageDto> GetTravelPlansAsync(
+    int? transporterRegId, int? planId, string? planStatus, int page, int pageSize);
+
+
     }
 }

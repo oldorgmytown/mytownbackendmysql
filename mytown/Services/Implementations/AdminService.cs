@@ -1,9 +1,11 @@
 ﻿using mytown.DataAccess.Interfaces;
 using mytown.DataAccess.Repositories;
+//using mytown.DTOs;
 using mytown.Models;
 using mytown.Models.DTO_s;
 using mytown.Services.Interfaces;
 using MyTown.Models;
+using System.Globalization;
 
 namespace mytown.Services.Implementations
 {
@@ -324,6 +326,91 @@ GetSenderRegistersPaginatedAsync(
                 transporterRegId, planStatus, page, pageSize, new[] { "Pending", "Assigned" });
 
             return new TransporterLocalPlanPageDto
+            {
+                Page = page,
+                PageSize = pageSize,
+                TotalCount = total,
+                Items = items
+            };
+        }
+
+
+        //public async Task<ServiceResult<AdminLocalPlanDetailsDto>> GetLocalPlanDetailsAsync(int localPlanId)
+        //{
+        //    var plan = await _adminRepo.GetPlanWithDetailsAsync(localPlanId);
+        //    if (plan == null)
+        //        return ServiceResult<AdminLocalPlanDetailsDto>.NotFound("Local plan not found.");
+
+        //    var transporter = await _adminRepo.GetTransporterSummaryAsync(plan.TransporterRegId);
+        //    var usage = await _adminRepo.GetSlotUsageAsync(localPlanId, new[] { "Pending", "Assigned" });
+
+        //    static string Clock(TimeSpan t) =>
+        //        DateTime.Today.Add(t).ToString("hh:mm tt", CultureInfo.InvariantCulture);   // "09:00 AM"
+
+        //    var slots = plan.Slots
+        //        .OrderBy(s => s.SlotDate).ThenBy(s => s.StartTime)
+        //        .Select(s =>
+        //        {
+        //            var display = s.SlotDate.ToString("dd MMM yyyy", CultureInfo.InvariantCulture);
+        //            return new TimeSlotResponseDto
+        //            {
+        //                SlotId = s.SlotId,
+        //                SlotDate = s.SlotDate.ToString("yyyy-MM-dd"),
+        //                DisplayDate = display,
+        //                StartTime = Clock(s.StartTime),
+        //                EndTime = Clock(s.EndTime),
+        //                Display = $"{display} {Clock(s.StartTime)} – {Clock(s.EndTime)}"
+        //            };
+        //        }).ToList();
+
+        //    var size = string.IsNullOrWhiteSpace(plan.PackageSize) ? "" : plan.PackageSize + " cm, ";
+        //    var vehicleParts = new[] { plan.VehicleType, plan.VehicleRegistration, plan.VehicleName }
+        //        .Where(x => !string.IsNullOrWhiteSpace(x));
+
+        //    var dto = new AdminLocalPlanDetailsDto
+        //    {
+        //        Plan = new LocalPlanResponseDto
+        //        {
+        //            LocalPlanId = plan.LocalPlanId,
+        //            TransporterRegId = plan.TransporterRegId,
+        //            Pincodes = plan.Pincodes.Select(x => x.Pincode).ToList(),
+        //            DeliveryRadiusKm = plan.DeliveryRadiusKm,
+        //            BaseLatitude = plan.BaseLatitude,
+        //            BaseLongitude = plan.BaseLongitude,
+        //            VehicleType = plan.VehicleType,
+        //            VehicleRegistration = plan.VehicleRegistration,
+        //            VehicleName = plan.VehicleName,
+        //            MaxWeightKg = plan.MaxWeightKg,
+        //            PackageSize = plan.PackageSize,
+        //            NumberOfPackages = plan.NumberOfPackages,
+        //            Slots = slots,
+        //            CapacitySummary = $"{plan.MaxWeightKg:0.##} KG ({size}{plan.NumberOfPackages} package{(plan.NumberOfPackages == 1 ? "" : "s")})",
+        //            VehicleSummary = string.Join(" • ", vehicleParts),
+        //            PlanStatus = plan.PlanStatus,
+        //            IsActive = plan.IsActive,
+        //            CreatedAt = plan.CreatedAt
+        //        },
+        //        Transporter = transporter ?? new LocalPlanTransporterDto { TransporterRegId = plan.TransporterRegId },
+        //        SlotUsage = usage,
+        //        AssignedPackages = usage.Values.Sum()
+        //    };
+
+        //    return ServiceResult<AdminLocalPlanDetailsDto>.Ok(dto);
+        //}
+
+        public Task<mytown.Models.DTO_s.AdminLocalPlanDetailsDto?> GetLocalPlanDetailsAsync(int localPlanId) =>
+    _adminRepo.GetLocalPlanDetailsAsync(localPlanId, new[] { "Pending", "Assigned" });
+
+        public async Task<mytown.Models.DTO_s.AdminTravelPlanPageDto> GetTravelPlansAsync(
+    int? transporterRegId, int? planId, string? planStatus, int page, int pageSize)
+        {
+            page = page < 1 ? 1 : page;
+            pageSize = pageSize < 1 ? 50 : Math.Min(pageSize, 200);
+
+            var (items, total) = await _adminRepo.GetTravelPlansAsync(
+                transporterRegId, planId, planStatus, page, pageSize);
+
+            return new mytown.Models.DTO_s.AdminTravelPlanPageDto
             {
                 Page = page,
                 PageSize = pageSize,
