@@ -603,7 +603,7 @@ public async Task<IActionResult> GetBusinessLocationCounts()
             return Ok(result);
         }
 
-        [HttpGet("local-plans/{localPlanId:int}")]
+        [HttpGet("local-plans-details/{localPlanId:int}")]
         public async Task<IActionResult> GetLocalPlanDetails(int localPlanId)
         {
             var result = await _adminService.GetLocalPlanDetailsAsync(localPlanId);
