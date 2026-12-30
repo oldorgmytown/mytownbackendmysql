@@ -411,19 +411,55 @@ namespace mytown.DataAccess.Repositories
 
         public async Task<List<PopularCityDto>> GetPopularCitiesAsync()
         {
-            var cities = await _context.BusinessRegisters
-                .Where(x => !string.IsNullOrEmpty(x.BusinessCity))
-                .GroupBy(x => new { x.BusinessCity, x.BusinessCountry })
-                .Select(g => new
+            var storeIds = await _context.BusinessProfiles
+                .Where(p => p.ProfileStatus == "Approved")
+                .Select(p => p.BusRegId)
+                .ToListAsync();
+
+            var services = await _context.ServiceProfiles
+                .Where(s => s.Status == "Approved")
+                .Select(s => new { s.BusRegId, s.ServiceAvailableLocations })
+                .ToListAsync();
+
+            var approvedIds = storeIds.Union(services.Select(s => s.BusRegId)).ToList();
+
+            var businesses = await _context.BusinessRegisters
+                .Where(b => approvedIds.Contains(b.BusRegId))
+                .Select(b => new { b.BusRegId, b.Town, b.BusinessCity, b.BusinessState, b.BusinessCountry })
+                .ToListAsync();
+
+            static bool Has(string? value, string text) =>
+                value != null && value.Contains(text, StringComparison.OrdinalIgnoreCase);
+
+            var cities = businesses
+                .Where(b => !string.IsNullOrWhiteSpace(b.BusinessCity))
+                .GroupBy(b => new
                 {
-                    City = g.Key.BusinessCity,
-                    Country = g.Key.BusinessCountry,
-                    StoreCount = g.Count(),
-                    TownCount = g.Select(x => x.Town).Distinct().Count()
+                    City = b.BusinessCity.Trim().ToLower(),
+                    Country = (b.BusinessCountry ?? "").Trim().ToLower()
+                })
+                .Select(g =>
+                {
+                    var city = g.First().BusinessCity.Trim();
+
+                    // same rule as /search/town-listing
+                    var count = businesses.Count(b =>
+                        Has(b.Town, city) ||
+                        Has(b.BusinessCity, city) ||
+                        Has(b.BusinessState, city) ||
+                        services.Any(s => s.BusRegId == b.BusRegId && Has(s.ServiceAvailableLocations, city)));
+
+                    return new PopularCityDto
+                    {
+                        City = city,
+                        Country = g.First().BusinessCountry?.Trim(),
+                        StoreCount = count,
+                        TownCount = g.Select(x => x.Town?.Trim().ToLower()).Distinct().Count()
+                    };
                 })
                 .OrderByDescending(x => x.StoreCount)
                 .Take(12)
-                .ToListAsync();
+                .ToList();
 
             var cityNames = cities.Select(c => c.City).ToList();
 
@@ -431,18 +467,16 @@ namespace mytown.DataAccess.Repositories
                 .Where(ci => cityNames.Contains(ci.City))
                 .ToListAsync();
 
-            var result = cities.Select(c => new PopularCityDto
+            foreach (var c in cities)
             {
-                City = c.City,
-                Country = c.Country,
-                StoreCount = c.StoreCount,
-                TownCount = c.TownCount,
-                ImageFileName = images
-                    .FirstOrDefault(i => i.City == c.City && i.Country == c.Country)
-                    ?.ImageFileName
-            }).ToList();
+                c.ImageFileName = images
+                    .FirstOrDefault(i =>
+                        string.Equals(i.City?.Trim(), c.City, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(i.Country?.Trim(), c.Country, StringComparison.OrdinalIgnoreCase))
+                    ?.ImageFileName;
+            }
 
-            return result;
+            return cities;
         }
 
         public async Task<List<LocationImageDto>> GetLocationImagesAsync()
