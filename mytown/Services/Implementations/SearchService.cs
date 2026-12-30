@@ -89,6 +89,10 @@ namespace mytown.Services
         {
             return await _searchRepository.TrackOrderByTrackingIdAsync(trackingId);
         }
+        public async Task<TownListingDto> GetTownListingAsync(string? town, string? type, string? category, string? area)
+        {
+            return await _searchRepository.GetTownListingAsync(town, type, category, area);
+        }
 
         //  Get popular cities
         public async Task<IEnumerable<PopularCityDto>> GetPopularCitiesAsync()
