@@ -218,7 +218,17 @@ public async Task<IActionResult> GetSenderOrderTracking(string trackingId)
 
 
 
-      
+        [AllowAnonymous]
+        [HttpGet("town-listing")]
+        public async Task<IActionResult> GetTownListing(
+            [FromQuery] string? town,
+            [FromQuery] string? type,
+            [FromQuery] string? category,
+            [FromQuery] string? area)
+        {
+            var result = await _searchService.GetTownListingAsync(town, type, category, area);
+            return Ok(result);
+        }
 
     }
 }
