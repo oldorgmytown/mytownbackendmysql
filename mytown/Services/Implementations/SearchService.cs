@@ -114,5 +114,10 @@ namespace mytown.Services
                     locationQuery);
         }
 
+        public async Task<TownListingDto> GetTownListingAsync(string? town, string? type, string? category, string? area)
+        {
+            return await _searchRepository.GetTownListingAsync(town, type, category, area);
+        }
+
     }
 }

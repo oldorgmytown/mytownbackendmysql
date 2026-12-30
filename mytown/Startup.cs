@@ -107,6 +107,7 @@ public class Startup
         services.AddScoped<IShopperConnectionService, ShopperConnectionService>();
         services.AddScoped<ILocalPlanRepository, LocalPlanRepository>();
         services.AddScoped<ILocalPlanService, LocalPlanService>();
+       services.AddScoped<IStripeConnectService, StripeConnectService>();
 
 
 

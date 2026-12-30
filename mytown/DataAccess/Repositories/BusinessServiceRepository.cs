@@ -256,12 +256,32 @@ namespace mytown.DataAccess.Repositories
         }
 
         //get all services
+        //public async Task<List<Service>> GetServicesByBusRegIdAsync(int busRegId)
+        //{
+        //    return await _context.Service
+        //        .Where(x => x.BusRegId == busRegId)
+        //        .OrderBy(x => x.ServiceName)
+        //        .ToListAsync();
+        //}
+
         public async Task<List<Service>> GetServicesByBusRegIdAsync(int busRegId)
         {
-            return await _context.Service
+            var services = await _context.Service.AsNoTracking()
                 .Where(x => x.BusRegId == busRegId)
                 .OrderBy(x => x.ServiceName)
                 .ToListAsync();
+
+            // main category names for these services 
+            var busServIds = services.Select(s => s.BusServId).Distinct().ToList();
+
+            var names = await _context.BusinessServices.AsNoTracking()
+                .Where(b => busServIds.Contains(b.BusServId))
+                .ToDictionaryAsync(b => b.BusServId, b => b.BusinessServiceName);
+
+            foreach (var s in services)
+                s.BusinessServiceName = names.GetValueOrDefault(s.BusServId);
+
+            return services;
         }
 
         //edit service types

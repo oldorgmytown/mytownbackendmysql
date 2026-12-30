@@ -30,5 +30,7 @@ namespace mytown.Services.Interfaces
             GetBusinessAndServiceProfilesBylocationandproductterm(
                 string? searchTerm,
                 string? locationQuery);
+
+        Task<TownListingDto> GetTownListingAsync(string? town, string? type, string? category, string? area);
     }
 }

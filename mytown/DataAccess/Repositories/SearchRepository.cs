@@ -2064,5 +2064,177 @@ var serviceProfiles = await _context.ServiceProfiles
         //        };
         //    }
 
+
+        public async Task<TownListingDto> GetTownListingAsync(string? town, string? type, string? category, string? area)
+        {
+            town = town?.Trim();
+            type = type?.Trim().ToLower();
+
+            var hasTown = !string.IsNullOrEmpty(town);
+            var like = $"%{town}%";
+
+            var townIds = _context.BusinessRegisters
+                .Where(b => EF.Functions.Like(b.Town, like) ||
+                            EF.Functions.Like(b.BusinessCity, like) ||
+                            EF.Functions.Like(b.BusinessState, like))
+                .Select(b => b.BusRegId);
+
+            var stores = new List<BusinessProfile>();
+            if (type != "service")
+            {
+                stores = await _context.BusinessProfiles.AsNoTracking()
+                    .Where(bp => bp.ProfileStatus == "Approved" &&
+                                 (!hasTown || townIds.Contains(bp.BusRegId)))
+                    .ToListAsync();
+            }
+
+            var services = new List<ServiceProfile>();
+            if (type != "product")
+            {
+                services = await _context.ServiceProfiles.AsNoTracking()
+                    .Where(sp => sp.Status == "Approved" &&
+                                 (!hasTown ||
+                                  townIds.Contains(sp.BusRegId) ||
+                                  (sp.ServiceAvailableLocations != null &&
+                                   EF.Functions.Like(sp.ServiceAvailableLocations, like))))
+                    .ToListAsync();
+            }
+
+            var storeIds = stores.Select(s => s.BusRegId).Distinct().ToList();
+            var serviceIds = services.Select(s => s.BusRegId).Distinct().ToList();
+            var allIds = storeIds.Union(serviceIds).ToList();
+
+            var registers = await _context.BusinessRegisters.AsNoTracking()
+                .Where(b => allIds.Contains(b.BusRegId))
+                .ToDictionaryAsync(b => b.BusRegId);
+
+            var storeCategories = await _context.BusinessCategories.AsNoTracking()
+                .ToDictionaryAsync(c => c.BusCatId, c => c.BusinessCategoryName);
+
+            var serviceCategories = await _context.BusinessServices.AsNoTracking()
+                .ToDictionaryAsync(s => s.BusServId, s => s.BusinessServiceName);
+
+            var storeSubs = await (
+                from p in _context.ProductsNew
+                join sc in _context.product_sub_categories
+                    on (int)p.ProdSubcatId.Value equals sc.ProdSubcatId
+                where storeIds.Contains(p.BusRegId)
+                select new { p.BusRegId, Name = sc.ProdSubcatName })
+                .Distinct()
+                .ToListAsync();
+
+            var serviceSubs = await (
+                from s in _context.Service
+                join sc in _context.ServiceSubCategory on s.ServSubcatId equals sc.ServSubcatId
+                where serviceIds.Contains(s.BusRegId)
+                select new { s.BusRegId, Name = sc.ServiceTypeName })
+                .Distinct()
+                .ToListAsync();
+
+            var reviews = await _context.ShopperExperiences
+                .Where(e => allIds.Contains(e.BusRegId) && e.Status == "Approved" && e.Rating != null)
+                .GroupBy(e => e.BusRegId)
+                .Select(g => new { BusRegId = g.Key, Count = g.Count(), Average = g.Average(x => x.Rating) })
+                .ToDictionaryAsync(x => x.BusRegId);
+
+            var connections = await _context.BusinessConnections
+                .Where(c => allIds.Contains(c.BusRegId) && c.Status)
+                .GroupBy(c => c.BusRegId)
+                .Select(g => new { BusRegId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.BusRegId, x => x.Count);
+
+            var items = new List<TownListingItemDto>();
+
+            foreach (var id in allIds)
+            {
+                if (!registers.TryGetValue(id, out var br)) continue;
+
+                var store = stores.FirstOrDefault(s => s.BusRegId == id);
+                var service = services.FirstOrDefault(s => s.BusRegId == id);
+
+                var rawLocation = !string.IsNullOrWhiteSpace(store?.BusinessLocation)
+                    ? store!.BusinessLocation!
+                    : string.Join(", ", br.Address1, br.Address2, br.Town, br.BusinessCity, br.BusinessState, br.BusinessCountry);
+
+                var parts = rawLocation
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                var areaName = parts.FirstOrDefault() ?? "";
+                if (string.Equals(areaName, br.BusinessCity?.Trim(), StringComparison.OrdinalIgnoreCase))
+                    areaName = "";
+
+                var pin = br.PostalCode?.Trim() ?? "";
+
+                var item = new TownListingItemDto
+                {
+                    BusRegId = id,
+                    BusinessName = br.BusinessName?.Trim(),
+                    Description = store?.BusinessAbout ?? service?.ServiceDescription,
+                    Logo = store?.LogoPath ?? service?.ServiceLogo,
+                    Banner = store?.BannerPath ?? service?.ServiceBanner,
+                    Location = string.Join(", ", parts),
+                    Area = areaName != "" && pin != "" ? $"{areaName} ({pin})" : areaName + pin,
+                    PostalCode = pin,
+                    ConnectionCount = connections.GetValueOrDefault(id)
+                };
+
+                if (store != null)
+                {
+                    item.Types.Add("Product");
+                    var catId = store.BusCatId > 0 ? store.BusCatId : br.BusCatId;
+                    if (storeCategories.TryGetValue(catId, out var name)) item.Categories.Add(name);
+                    item.SubCategories.AddRange(storeSubs.Where(x => x.BusRegId == id).Select(x => x.Name));
+                }
+
+                if (service != null)
+                {
+                    item.Types.Add("Service");
+                    if (serviceCategories.TryGetValue(service.BusServId, out var name)) item.Categories.Add(name);
+                    item.SubCategories.AddRange(serviceSubs.Where(x => x.BusRegId == id).Select(x => x.Name));
+                }
+
+                if (reviews.TryGetValue(id, out var r))
+                {
+                    item.ReviewCount = r.Count;
+                    item.AverageRating = Math.Round(r.Average ?? 0, 1);
+                }
+
+                items.Add(item);
+            }
+
+            // filter lists are built before category/area filtering
+            var categoryList = items.SelectMany(i => i.Categories).Distinct().OrderBy(x => x).ToList();
+            var subCategoryList = items.SelectMany(i => i.SubCategories).Distinct().OrderBy(x => x).ToList();
+            var areaList = items.Select(i => i.Area!).Where(a => a != "")
+                .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
+
+            if (!string.IsNullOrWhiteSpace(category))
+                items = items.Where(i => i.Categories.Contains(category.Trim(), StringComparer.OrdinalIgnoreCase)).ToList();
+
+            if (!string.IsNullOrWhiteSpace(area))
+                items = items.Where(i => i.Area!.Contains(area.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+
+            items = items
+                .OrderByDescending(i => i.ConnectionCount)
+                .ThenByDescending(i => i.AverageRating)
+                .ThenByDescending(i => i.ReviewCount)
+                .ThenBy(i => i.BusinessName)
+                .ToList();
+
+            return new TownListingDto
+            {
+                Items = items,
+                Categories = categoryList,
+                SubCategories = subCategoryList,
+                Areas = areaList,
+                StoreCount = items.Count(i => i.Types.Contains("Product")),
+                ServiceCount = items.Count(i => i.Types.Contains("Service")),
+                TotalCount = items.Count
+            };
+        }
+
+
     }
 }

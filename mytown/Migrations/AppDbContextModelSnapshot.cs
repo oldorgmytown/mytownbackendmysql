@@ -208,6 +208,52 @@ namespace mytown.Migrations
                     b.ToTable("business_registers");
                 });
 
+            modelBuilder.Entity("MyTown.Models.BusinessStripeAccount", b =>
+                {
+                    b.Property<int>("BusinessStripeAccountId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasColumnName("business_stripe_account_id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("BusinessStripeAccountId"));
+
+                    b.Property<int>("BusRegId")
+                        .HasColumnType("int")
+                        .HasColumnName("bus_reg_id");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_date");
+
+                    b.Property<bool>("DetailsSubmitted")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("details_submitted");
+
+                    b.Property<bool>("PayoutsEnabled")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("payouts_enabled");
+
+                    b.Property<string>("StripeAccountId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("stripe_account_id");
+
+                    b.Property<DateTime?>("UpdatedDate")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("updated_date");
+
+                    b.HasKey("BusinessStripeAccountId");
+
+                    b.HasIndex("BusRegId")
+                        .IsUnique();
+
+                    b.HasIndex("StripeAccountId")
+                        .IsUnique();
+
+                    b.ToTable("business_stripe_accounts");
+                });
+
             modelBuilder.Entity("MyTown.Models.ProductReview", b =>
                 {
                     b.Property<int>("ProductReviewId")
@@ -2096,7 +2142,6 @@ namespace mytown.Migrations
                         .HasColumnName("to_pin");
 
                     b.Property<int?>("TransporterPlanId")
-                        .IsRequired()
                         .HasColumnType("int")
                         .HasColumnName("transporter_plan_id");
 
@@ -5716,6 +5761,17 @@ namespace mytown.Migrations
                         .IsRequired();
 
                     b.Navigation("BusinessCategory");
+                });
+
+            modelBuilder.Entity("MyTown.Models.BusinessStripeAccount", b =>
+                {
+                    b.HasOne("MyTown.Models.BusinessRegister", "BusinessRegister")
+                        .WithMany()
+                        .HasForeignKey("BusRegId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("BusinessRegister");
                 });
 
             modelBuilder.Entity("MyTown.Models.ProductReview", b =>
