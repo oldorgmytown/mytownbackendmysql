@@ -155,6 +155,18 @@ namespace mytown.Controllers
                 return StatusCode(500, new { error = "Something went wrong." });
             }
         }
+        
+        [AllowAnonymous]
+        [HttpGet("town-listing")]
+        public async Task<IActionResult> GetTownListing(
+            [FromQuery] string? town,
+            [FromQuery] string? type,
+            [FromQuery] string? category,
+            [FromQuery] string? area)
+        {
+            var result = await _searchService.GetTownListingAsync(town, type, category, area);
+            return Ok(result);
+        }
 
         // ✅ Get popular cities
         [AllowAnonymous]

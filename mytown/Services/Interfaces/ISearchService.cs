@@ -23,6 +23,7 @@ namespace mytown.Services.Interfaces
         // New method
         Task<TrackingResultDto> TrackOrderByTrackingIdAsync(string trackingId);
         Task<IEnumerable<PopularCityDto>> GetPopularCitiesAsync();
+                Task<TownListingDto> GetTownListingAsync(string? town, string? type, string? category, string? area);
         Task<SenderOrderTrackingDto?> GetSenderOrderTrackingAsync(string trackingId);
 
         //get stores and services by location and product term
