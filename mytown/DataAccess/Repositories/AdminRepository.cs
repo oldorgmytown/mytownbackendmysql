@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using MySqlConnector;
 using mytown.DataAccess.Interfaces;
+//using mytown.DTOs;
 using mytown.Models;
 using mytown.Models.DTO_s;
 using mytown.Models.mytown.DataAccess;
@@ -23,7 +24,7 @@ namespace mytown.DataAccess.Repositories
         private readonly string _connectionString;
         private readonly IMemoryCache _cache;
 
-        public AdminRepository(AppDbContext context, IEmailService emailservice, IConfiguration config,IMemoryCache cache)
+        public AdminRepository(AppDbContext context, IEmailService emailservice, IConfiguration config, IMemoryCache cache)
         {
             _context = context;
             _emailService = emailservice;
@@ -203,11 +204,11 @@ namespace mytown.DataAccess.Repositories
             }
             else if (status.Equals("rejected", StringComparison.OrdinalIgnoreCase))
             {
-                        await _context.ProductsNew
-               .Where(p => p.BusRegId == busRegId)
-               .ExecuteUpdateAsync(p => p
-                   .SetProperty(x => x.ProductStatus, "Rejected")
-                   .SetProperty(x => x.IsActive, false));
+                await _context.ProductsNew
+       .Where(p => p.BusRegId == busRegId)
+       .ExecuteUpdateAsync(p => p
+           .SetProperty(x => x.ProductStatus, "Rejected")
+           .SetProperty(x => x.IsActive, false));
             }
             else if (status.Equals("suspended", StringComparison.OrdinalIgnoreCase))
             {
@@ -436,18 +437,18 @@ namespace mytown.DataAccess.Repositories
 
             return true;
         }
-        public async Task<(int uniqueTowns,int uniqueCities, int uniqueStates, int uniqueCountries)> GetUniqueCountsAsync()
+        public async Task<(int uniqueTowns, int uniqueCities, int uniqueStates, int uniqueCountries)> GetUniqueCountsAsync()
         {
-                    var uniqueTowns = await _context.BusinessRegisters
-            .Select(b => b.Town)
+            var uniqueTowns = await _context.BusinessRegisters
+    .Select(b => b.Town)
+    .Where(town => !string.IsNullOrEmpty(town))
+    .Union(
+        _context.ShopperRegisters
+            .Select(s => s.Town)
             .Where(town => !string.IsNullOrEmpty(town))
-            .Union(
-                _context.ShopperRegisters
-                    .Select(s => s.Town)
-                    .Where(town => !string.IsNullOrEmpty(town))
-            )
-            .Distinct()
-            .CountAsync();
+    )
+    .Distinct()
+    .CountAsync();
 
             var uniqueCities = await _context.BusinessRegisters
                 .Select(b => b.BusinessCity)
@@ -482,7 +483,7 @@ namespace mytown.DataAccess.Repositories
                 .Distinct()
                 .CountAsync();
 
-            return (uniqueTowns,uniqueCities, uniqueStates, uniqueCountries);
+            return (uniqueTowns, uniqueCities, uniqueStates, uniqueCountries);
         }
 
         public async Task<int> GetBusinessRegisterCountAsync()
@@ -937,7 +938,7 @@ GetCourierRegistersPaginatedAsync(int page, int pageSize, string? search)
         }
 
 
-               public async Task<CourierBranchDto> GetBranchAsync(int branchId)
+        public async Task<CourierBranchDto> GetBranchAsync(int branchId)
         {
             return await _context.CourierBranches
                 .Where(b => b.BranchId == branchId)
@@ -1121,39 +1122,39 @@ GetCourierRegistersPaginatedAsync(int page, int pageSize, string? search)
             };
         }
         public async Task<BusinessLocationCountsDto> GetBusinessLocationCountsAsync()
-{
-    var businesses = await _context.BusinessRegisters
-        .Where(b => !string.IsNullOrEmpty(b.BusinessCountry) && !string.IsNullOrEmpty(b.Town))
-        .Select(b => new { b.BusinessCountry, b.Town })
-        .ToListAsync();
-
-    var totalCountries = businesses
-        .Select(b => b.BusinessCountry.Trim().ToLower())
-        .Distinct()
-        .Count();
-
-    var totalTowns = businesses
-        .Select(b => b.Town.Trim().ToLower())
-        .Distinct()
-        .Count();
-
-    var breakdown = businesses
-        .GroupBy(b => b.BusinessCountry.Trim())
-        .Select(g => new CountryTownCountDto
         {
-            Country = g.Key,
-            TownCount = g.Select(x => x.Town.Trim().ToLower()).Distinct().Count()
-        })
-        .OrderByDescending(x => x.TownCount)
-        .ToList();
+            var businesses = await _context.BusinessRegisters
+                .Where(b => !string.IsNullOrEmpty(b.BusinessCountry) && !string.IsNullOrEmpty(b.Town))
+                .Select(b => new { b.BusinessCountry, b.Town })
+                .ToListAsync();
 
-    return new BusinessLocationCountsDto
-    {
-        TotalCountries = totalCountries,
-        TotalTowns = totalTowns,
-        CountryBreakdown = breakdown
-    };
-}
+            var totalCountries = businesses
+                .Select(b => b.BusinessCountry.Trim().ToLower())
+                .Distinct()
+                .Count();
+
+            var totalTowns = businesses
+                .Select(b => b.Town.Trim().ToLower())
+                .Distinct()
+                .Count();
+
+            var breakdown = businesses
+                .GroupBy(b => b.BusinessCountry.Trim())
+                .Select(g => new CountryTownCountDto
+                {
+                    Country = g.Key,
+                    TownCount = g.Select(x => x.Town.Trim().ToLower()).Distinct().Count()
+                })
+                .OrderByDescending(x => x.TownCount)
+                .ToList();
+
+            return new BusinessLocationCountsDto
+            {
+                TotalCountries = totalCountries,
+                TotalTowns = totalTowns,
+                CountryBreakdown = breakdown
+            };
+        }
 
         // Orders tab — full order list, paginated, filterable by status tab + search
         public async Task<(List<OrderFullDetailsDto> Records, int TotalRecords)>
@@ -1260,7 +1261,7 @@ GetCourierRegistersPaginatedAsync(int page, int pageSize, string? search)
 
                     PaymentMethod = payment?.PaymentMethod,
                     PaymentStatus = payment?.PaymentStatus,
-                    
+
 
                     ShopperRegId = storeOrder.Order.ShopperRegId,
                     ShopperUsername = storeOrder.Order.ShopperRegister?.Username,
@@ -1396,7 +1397,7 @@ GetCourierRegistersPaginatedAsync(int page, int pageSize, string? search)
                 SettledPercent = list.Count == 0 ? 0
                     : Math.Round((decimal)settled / list.Count * 100, 0),                  // 93
                 TotalAmount = list.Sum(d => d.Amount),                                     // total payable
-              //  PaidAmount = list.Where(d => paidIds.Contains(d.Id)).Sum(d => d.Amount)    // paid so far
+                                                                                           //  PaidAmount = list.Where(d => paidIds.Contains(d.Id)).Sum(d => d.Amount)    // paid so far
             };
         }
 
@@ -1994,7 +1995,7 @@ GetCourierRegistersPaginatedAsync(int page, int pageSize, string? search)
                     // NEW: service category name
                     ServiceCategoryName = _context.BusinessServices
                         .Where(s => s.BusServId == p.BusServId)
-                        .Select(s => s.BusinessServiceName)          
+                        .Select(s => s.BusinessServiceName)
                         .FirstOrDefault(),
 
                     TotalEnquiries = _context.ServiceEnquiries
@@ -2038,7 +2039,7 @@ GetCourierRegistersPaginatedAsync(int page, int pageSize, string? search)
                     LocalPlanId = p.LocalPlanId,
                     TransporterRegId = p.TransporterRegId,
                     TransporterName = t.TransporterName,
-                    
+
                     Town = t.Town,
                     City = t.City,
                     PlanStatus = p.PlanStatus,
@@ -2063,5 +2064,217 @@ GetCourierRegistersPaginatedAsync(int page, int pageSize, string? search)
 
             return (items, total);
         }
+
+        //for shwing local plan details
+
+        public Task<TransporterLocalPlan?> GetPlanWithDetailsAsync(int localPlanId) =>
+     _context.TransporterLocalPlans
+         .AsNoTracking()
+         .Include(p => p.Pincodes)
+         .Include(p => p.Slots)
+         .FirstOrDefaultAsync(p => p.LocalPlanId == localPlanId);
+
+        public Task<LocalPlanTransporterDto?> GetTransporterSummaryAsync(int transporterRegId) =>
+            _context.TransporterRegisters
+                .AsNoTracking()
+                .Where(t => t.TransporterRegId == transporterRegId)
+                .Select(t => new LocalPlanTransporterDto
+                {
+                    TransporterRegId = t.TransporterRegId,
+                    TransporterName = t.TransporterName,
+                    Phone = t.PhoneNumber,
+                    Email = t.Email,
+                    Town = t.Town,
+                    City = t.City,
+                    State = t.State,
+                    PostalCode = t.PostalCode,
+                    Status = t.Status
+                })
+                .FirstOrDefaultAsync();
+
+        public async Task<Dictionary<int, int>> GetSlotUsageAsync(int localPlanId, string[] activeStatuses) =>
+            await _context.TransporterLocalPlanRequests
+                .AsNoTracking()
+                .Where(r => r.LocalPlanId == localPlanId && activeStatuses.Contains(r.Status))
+                .GroupBy(r => r.SlotId)
+                .Select(g => new { SlotId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.SlotId, x => x.Count);
+
+
+        public async Task<mytown.Models.DTO_s.AdminLocalPlanDetailsDto?> GetLocalPlanDetailsAsync(
+    int localPlanId, string[] activeStatuses)
+        {
+            var plan = await _context.TransporterLocalPlans
+                .AsNoTracking()
+                .Include(p => p.Pincodes)
+                .Include(p => p.Slots)
+                .FirstOrDefaultAsync(p => p.LocalPlanId == localPlanId);
+
+            if (plan == null)
+                return null;
+
+            var transporter = await _context.TransporterRegisters
+                .AsNoTracking()
+                .Where(t => t.TransporterRegId == plan.TransporterRegId)
+                .Select(t => new mytown.Models.DTO_s.LocalPlanTransporterDto
+                {
+                    TransporterRegId = t.TransporterRegId,
+                    TransporterName = t.TransporterName,
+                    Phone = t.PhoneNumber,
+                    Email = t.Email,
+                    Town = t.Town,
+                    City = t.City,
+                    State = t.State,
+                    PostalCode = t.PostalCode,
+                    Status = t.Status
+                })
+                .FirstOrDefaultAsync();
+
+            // Pending + Assigned requests per slot
+            var usage = await _context.TransporterLocalPlanRequests
+                .AsNoTracking()
+                .Where(r => r.LocalPlanId == localPlanId && activeStatuses.Contains(r.Status))
+                .GroupBy(r => r.SlotId)
+                .Select(g => new { SlotId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.SlotId, x => x.Count);
+
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+
+            // "09:00 AM"
+            static string Clock(TimeSpan t, System.Globalization.CultureInfo c) =>
+                DateTime.Today.Add(t).ToString("hh:mm tt", c);
+
+            var slots = plan.Slots
+                .OrderBy(s => s.SlotDate).ThenBy(s => s.StartTime)
+                .Select(s =>
+                {
+                    var display = s.SlotDate.ToString("dd MMM yyyy", inv);      // "19 Dec 2026"
+                    var start = Clock(s.StartTime, inv);
+                    var end = Clock(s.EndTime, inv);
+
+                    return new mytown.DTOs.TimeSlotResponseDto
+                    {
+                        SlotId = s.SlotId,
+                        SlotDate = s.SlotDate.ToString("yyyy-MM-dd"),
+                        DisplayDate = display,
+                        StartTime = start,
+                        EndTime = end,
+                        Display = $"{display} {start} – {end}"
+                    };
+                })
+                .ToList();
+
+            var size = string.IsNullOrWhiteSpace(plan.PackageSize) ? "" : plan.PackageSize + " cm, ";
+
+            var vehicleParts = new[] { plan.VehicleType, plan.VehicleRegistration, plan.VehicleName }
+                .Where(x => !string.IsNullOrWhiteSpace(x));
+
+            return new mytown.Models.DTO_s.AdminLocalPlanDetailsDto
+            {
+                Plan = new mytown.DTOs.LocalPlanResponseDto
+                {
+                    LocalPlanId = plan.LocalPlanId,
+                    TransporterRegId = plan.TransporterRegId,
+                    Pincodes = plan.Pincodes.Select(x => x.Pincode).ToList(),
+                    DeliveryRadiusKm = plan.DeliveryRadiusKm,
+                    BaseLatitude = plan.BaseLatitude,
+                    BaseLongitude = plan.BaseLongitude,
+                    VehicleType = plan.VehicleType,
+                    VehicleRegistration = plan.VehicleRegistration,
+                    VehicleName = plan.VehicleName,
+                    MaxWeightKg = plan.MaxWeightKg,
+                    PackageSize = plan.PackageSize,
+                    NumberOfPackages = plan.NumberOfPackages,
+                    Slots = slots,
+                    CapacitySummary = $"{plan.MaxWeightKg:0.##} KG ({size}{plan.NumberOfPackages} package{(plan.NumberOfPackages == 1 ? "" : "s")})",
+                    VehicleSummary = string.Join(" • ", vehicleParts),
+                    PlanStatus = plan.PlanStatus,
+                    IsActive = plan.IsActive,
+                    CreatedAt = plan.CreatedAt
+                },
+                Transporter = transporter ?? new mytown.Models.DTO_s.LocalPlanTransporterDto { TransporterRegId = plan.TransporterRegId },
+                SlotUsage = usage,
+                AssignedPackages = usage.Values.Sum()
+            };
+        }
+
+        public async Task<(List<mytown.Models.DTO_s.AdminTravelPlanRowDto> Items, int Total)> GetTravelPlansAsync(
+    int? transporterRegId, int? planId, string? planStatus, int page, int pageSize)
+        {
+            var query = _context.TransporterTravelPlans.AsNoTracking().AsQueryable();
+
+            if (transporterRegId.HasValue)
+                query = query.Where(p => p.TransporterRegId == transporterRegId.Value);
+
+            if (planId.HasValue)
+                query = query.Where(p => p.PlanId == planId.Value);
+
+            if (!string.IsNullOrWhiteSpace(planStatus))
+                query = query.Where(p => p.PlanStatus == planStatus);
+
+            var total = await query.CountAsync();
+
+            var items = await (
+                from p in query
+                join t in _context.TransporterRegisters on p.TransporterRegId equals t.TransporterRegId
+                orderby p.CreatedAt descending
+                select new mytown.Models.DTO_s.AdminTravelPlanRowDto
+                {
+                    PlanId = p.PlanId,
+                    TransporterRegId = p.TransporterRegId,
+                    TransporterName = t.TransporterName,
+
+                    StartTown = p.StartTown,
+                    StartCity = p.StartCity,
+                    StartState = p.StartState,
+                    StartCountry = p.StartCountry,
+                    StartPin = p.StartLocationPin,
+
+                    DestinationTown = p.DestinationTown,
+                    DestinationCity = p.DestinationCity,
+                    DestinationState = p.DestinationState,
+                    DestinationCountry = p.DestinationCountry,
+                    DestinationPin = p.DestinationPin,
+
+                    MaxWeightKg = p.MaxWeightKg,
+                    PackageSizeL = p.PackageSizeL,
+                    PackageSizeW = p.PackageSizeW,
+                    PackageSizeH = p.PackageSizeH,
+                    NumberOfPackages = p.NumberOfPackages,
+
+                    VehicleType = p.VehicleType,
+                    VehicleName = p.VehicleName,
+                    VehicleRegistration = p.VehicleRegistration,
+
+                    PlanStatus = p.PlanStatus,
+                    IsActive = p.IsActive,
+                    StartDate = p.StartDate,
+                    ArrivalDate = p.ArrivalDate,
+                    DistanceKm = p.DistanceKm,
+                    CreatedAt = p.CreatedAt
+                })
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync();
+
+            // display lines, built after the query (same look as the screen)
+            foreach (var i in items)
+            {
+                i.StartLocation = string.Join(", ",
+                    new[] { i.StartTown, i.StartCity, i.StartCountry }.Where(x => !string.IsNullOrWhiteSpace(x)))
+                    + (string.IsNullOrWhiteSpace(i.StartPin) ? "" : " - " + i.StartPin);
+
+                i.Destination = string.Join(", ",
+                    new[] { i.DestinationTown, i.DestinationCity, i.DestinationCountry }.Where(x => !string.IsNullOrWhiteSpace(x)))
+                    + (string.IsNullOrWhiteSpace(i.DestinationPin) ? "" : " - " + i.DestinationPin);
+
+                i.PackageSize = (i.PackageSizeL.HasValue && i.PackageSizeW.HasValue && i.PackageSizeH.HasValue)
+                    ? $"{i.PackageSizeL:0.##}*{i.PackageSizeW:0.##}*{i.PackageSizeH:0.##}"
+                    : null;
+            }
+
+            return (items, total);
+        }
+
     }
 }

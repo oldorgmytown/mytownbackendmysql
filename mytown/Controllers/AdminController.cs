@@ -602,5 +602,28 @@ public async Task<IActionResult> GetBusinessLocationCounts()
             var result = await _adminService.GetLocalPlansAsync(transporterRegId, planStatus, page, pageSize);
             return Ok(result);
         }
+
+        [HttpGet("local-plans/{localPlanId:int}")]
+        public async Task<IActionResult> GetLocalPlanDetails(int localPlanId)
+        {
+            var result = await _adminService.GetLocalPlanDetailsAsync(localPlanId);
+
+            if (result == null)
+                return NotFound(new { message = "Local plan not found." });
+
+            return Ok(result);
+        }
+
+        [HttpGet("travel-plans")]
+        public async Task<IActionResult> GetTravelPlans(
+    [FromQuery] int? transporterRegId,
+    [FromQuery] int? planId,
+    [FromQuery] string? planStatus,
+    [FromQuery] int page = 1,
+    [FromQuery] int pageSize = 50)
+        {
+            var result = await _adminService.GetTravelPlansAsync(transporterRegId, planId, planStatus, page, pageSize);
+            return Ok(result);
+        }
     }
 }
