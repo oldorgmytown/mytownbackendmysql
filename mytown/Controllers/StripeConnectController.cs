@@ -24,8 +24,8 @@ namespace mytown.Controllers
         [HttpPost("onboarding-link/{busRegId:int}")]
         public async Task<IActionResult> CreateOnboardingLink(int busRegId)
         {
-            if (!_env.IsDevelopment())
-                return NotFound();
+            //if (!_env.IsDevelopment())
+            //    return NotFound();
 
             try
             {
