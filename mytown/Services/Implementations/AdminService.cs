@@ -418,5 +418,32 @@ GetSenderRegistersPaginatedAsync(
                 Items = items
             };
         }
+
+        public async Task<mytown.Models.DTO_s.AdminTravelPlanDetailsDto?> GetTravelPlanDetailsAsync(int planId)
+        {
+            // plan header: the same row the list returns, filtered to this one plan
+            var (plans, _) = await _adminRepo.GetTravelPlansAsync(null, planId, null, 1, 1);
+            var plan = plans.FirstOrDefault();
+
+            if (plan == null)
+                return null;
+
+            var transporter = await _adminRepo.GetTransporterSummaryAsync(plan.TransporterRegId);
+            var orders = await _adminRepo.GetTravelPlanOrdersAsync(planId);
+
+            // every order on a plan travels the plan's route
+            var route = $"{plan.StartTown} → {plan.DestinationTown}";
+            foreach (var o in orders)
+                o.Route = route;
+
+            return new mytown.Models.DTO_s.AdminTravelPlanDetailsDto
+            {
+                Plan = plan,
+                Transporter = transporter ?? new mytown.Models.DTO_s.LocalPlanTransporterDto { TransporterRegId = plan.TransporterRegId },
+                TotalAssignedOrders = orders.Count,
+                Orders = orders
+            };
+        }
+
     }
 }

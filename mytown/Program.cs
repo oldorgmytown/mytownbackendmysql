@@ -25,7 +25,7 @@ try
     var builder = WebApplication.CreateBuilder(args);
 
     // Azure expects the app on port 80. Do not comment this out.
-    builder.WebHost.UseUrls("http://0.0.0.0:80");
+    //builder.WebHost.UseUrls("http://0.0.0.0:80");
 
     // Setup logging
     Directory.CreateDirectory(Path.Combine(builder.Environment.ContentRootPath, "logs"));

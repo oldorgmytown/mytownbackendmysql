@@ -51,4 +51,37 @@
         public int TotalCount { get; set; }
         public List<AdminTravelPlanRowDto> Items { get; set; } = new();
     }
+
+    // ---------------- travel plans: details ----------------
+    public class AdminTravelPlanOrderDto
+    {
+        public int OrderId { get; set; }
+        public int StoreOrderId { get; set; }
+        public string OrderNumber { get; set; } = "";       // "ITMT-2026-000123"
+        public DateTime OrderDate { get; set; }
+
+        public string ShopperName { get; set; } = "";
+        public bool IsGuest { get; set; }
+        public string ShopperLocation { get; set; } = "";    // "Jayanagar, Banglore"
+
+        public decimal? PackageWeight { get; set; }          // the "Weight" column
+        public string? WeightUnit { get; set; }
+
+        public DateTime? EstimatedDelivery { get; set; }
+        public string Route { get; set; } = "";              // "Jayanagar → Koramangala 4th Block"
+
+        public int LegNumber { get; set; }
+        public decimal DeliveryFee { get; set; }
+        public string PayoutStatus { get; set; } = "";       // "Paid" / "Pending"
+        public string Status { get; set; } = "";             // Assigned / PickedUp / InTransit / Delivered ...
+    }
+
+    public class AdminTravelPlanDetailsDto
+    {
+        public AdminTravelPlanRowDto Plan { get; set; } = new();
+        public LocalPlanTransporterDto Transporter { get; set; } = new();   // transporter card
+
+        public int TotalAssignedOrders { get; set; }
+        public List<AdminTravelPlanOrderDto> Orders { get; set; } = new();
+    }
 }

@@ -93,6 +93,8 @@ namespace mytown.Services.Interfaces
         Task<mytown.Models.DTO_s.AdminTravelPlanPageDto> GetTravelPlansAsync(
     int? transporterRegId, int? planId, string? planStatus, int page, int pageSize);
 
+        Task<mytown.Models.DTO_s.AdminTravelPlanDetailsDto?> GetTravelPlanDetailsAsync(int planId);
+
 
     }
 }
