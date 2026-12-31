@@ -50,6 +50,18 @@ namespace mytown.Services.Implementations
                                 Requested = true
                             }
                         },
+                        // Money waits in the owner's Stripe account
+                        // until our code releases it after hub certification
+                        Settings = new Stripe.AccountSettingsOptions
+                        {
+                            Payouts = new Stripe.AccountSettingsPayoutsOptions
+                            {
+                                Schedule = new Stripe.AccountSettingsPayoutsScheduleOptions
+                                {
+                                    Interval = "manual"
+                                }
+                            }
+                        },
                         Metadata = new Dictionary<string, string>
                         {
                             { "busRegId", busRegId.ToString() }
@@ -58,7 +70,7 @@ namespace mytown.Services.Implementations
                     new Stripe.RequestOptions
                     {
                         // Stops a double-click creating two accounts
-                        IdempotencyKey = $"connect-{busRegId}-{business.BusEmail}"
+                        IdempotencyKey = $"connect-v2-{busRegId}-{business.BusEmail}"
                     });
 
                 saved = new BusinessStripeAccount
@@ -80,6 +92,47 @@ namespace mytown.Services.Implementations
                 });
 
             return link.Url;
+        }
+
+        public async Task<StripeConnectStatusDto> GetStatusAsync(int busRegId)
+        {
+            var saved = await _db.BusinessStripeAccounts
+                .FirstOrDefaultAsync(a => a.BusRegId == busRegId);
+
+            if (saved == null)
+                return new StripeConnectStatusDto();
+
+            // Ask Stripe for the latest details
+            var account = await new Stripe.AccountService().GetAsync(saved.StripeAccountId);
+
+            var canBePaid = account.PayoutsEnabled
+                && account.Capabilities?.Transfers == "active";
+
+            if (saved.DetailsSubmitted != account.DetailsSubmitted
+                || saved.PayoutsEnabled != canBePaid)
+            {
+                saved.DetailsSubmitted = account.DetailsSubmitted;
+                saved.PayoutsEnabled = canBePaid;
+                saved.UpdatedDate = DateTime.UtcNow;
+                await _db.SaveChangesAsync();
+            }
+
+            string status;
+            if (canBePaid)
+                status = "Active";
+            else if (!account.DetailsSubmitted)
+                status = "Incomplete";
+            else if (account.Requirements?.CurrentlyDue?.Count > 0)
+                status = "MoreDetailsNeeded";
+            else
+                status = "UnderReview";
+
+            return new StripeConnectStatusDto
+            {
+                Status = status,
+                DetailsSubmitted = account.DetailsSubmitted,
+                PayoutsEnabled = canBePaid
+            };
         }
     }
 }
