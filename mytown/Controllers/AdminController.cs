@@ -625,5 +625,17 @@ public async Task<IActionResult> GetBusinessLocationCounts()
             var result = await _adminService.GetTravelPlansAsync(transporterRegId, planId, planStatus, page, pageSize);
             return Ok(result);
         }
+
+        [HttpGet("travel-plans-details/{planId:int}")]
+        public async Task<IActionResult> GetTravelPlanDetails(int planId)
+        {
+            var result = await _adminService.GetTravelPlanDetailsAsync(planId);
+
+            if (result == null)
+                return NotFound(new { message = "Travel plan not found." });
+
+            return Ok(result);
+        }
+
     }
 }

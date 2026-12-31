@@ -2074,24 +2074,7 @@ GetCourierRegistersPaginatedAsync(int page, int pageSize, string? search)
          .Include(p => p.Slots)
          .FirstOrDefaultAsync(p => p.LocalPlanId == localPlanId);
 
-        public Task<LocalPlanTransporterDto?> GetTransporterSummaryAsync(int transporterRegId) =>
-            _context.TransporterRegisters
-                .AsNoTracking()
-                .Where(t => t.TransporterRegId == transporterRegId)
-                .Select(t => new LocalPlanTransporterDto
-                {
-                    TransporterRegId = t.TransporterRegId,
-                    TransporterName = t.TransporterName,
-                    Phone = t.PhoneNumber,
-                    Email = t.Email,
-                    Town = t.Town,
-                    City = t.City,
-                    State = t.State,
-                    PostalCode = t.PostalCode,
-                    Status = t.Status
-                })
-                .FirstOrDefaultAsync();
-
+       
         public async Task<Dictionary<int, int>> GetSlotUsageAsync(int localPlanId, string[] activeStatuses) =>
             await _context.TransporterLocalPlanRequests
                 .AsNoTracking()
@@ -2275,6 +2258,82 @@ GetCourierRegistersPaginatedAsync(int page, int pageSize, string? search)
 
             return (items, total);
         }
+
+        public async Task<List<mytown.Models.DTO_s.AdminTravelPlanOrderDto>> GetTravelPlanOrdersAsync(int planId)
+        {
+            var rows = await (
+                from l in _context.OrderTransportLegs
+                join so in _context.StoreOrders on l.StoreOrderId equals so.StoreOrderId
+                join o in _context.Orders on so.OrderId equals o.OrderId
+                where l.TransporterPlanId == planId
+                orderby o.OrderDate descending
+                select new
+                {
+                    o.OrderId,
+                    so.StoreOrderId,
+                    o.OrderDate,
+                    IsGuest = o.IsGuestOrder,
+
+                    ShopperName = o.IsGuestOrder ? o.GuestRegister.Username : o.ShopperRegister.Username,
+                    ShopperTown = o.IsGuestOrder ? o.GuestRegister.Town : o.ShopperRegister.Town,
+                    ShopperCity = o.IsGuestOrder ? o.GuestRegister.City : o.ShopperRegister.City,
+
+                    l.LegNumber,
+                    l.LegStatus,
+                    LegCost = (decimal?)l.LegCost,
+                    IsPaid = (bool?)l.IsPaid,
+                    PlannedArrival = (DateTime?)l.PlannedArrival,
+
+                    PackageWeight = _context.ShippingPackageDetails
+                        .Where(p => p.StoreOrderId == so.StoreOrderId)
+                        .Select(p => (decimal?)p.PackageWeight).FirstOrDefault(),
+                    WeightUnit = _context.ShippingPackageDetails
+                        .Where(p => p.StoreOrderId == so.StoreOrderId)
+                        .Select(p => p.WeightUnit).FirstOrDefault()
+                })
+                .AsNoTracking()
+                .ToListAsync();
+
+            return rows.Select(r => new mytown.Models.DTO_s.AdminTravelPlanOrderDto
+            {
+                OrderId = r.OrderId,
+                StoreOrderId = r.StoreOrderId,
+                OrderNumber = $"ITMT-{r.OrderDate.Year}-{r.OrderId:D6}",
+                OrderDate = r.OrderDate,
+
+                ShopperName = r.ShopperName ?? "",
+                IsGuest = r.IsGuest,
+                ShopperLocation = string.Join(", ",
+                    new[] { r.ShopperTown, r.ShopperCity }.Where(x => !string.IsNullOrWhiteSpace(x))),
+
+                PackageWeight = r.PackageWeight,
+                WeightUnit = r.WeightUnit,
+
+                EstimatedDelivery = r.PlannedArrival,
+                LegNumber = r.LegNumber,
+                DeliveryFee = r.LegCost ?? 0m,
+                PayoutStatus = r.IsPaid == true ? "Paid" : "Pending",
+                Status = r.LegStatus ?? ""
+            }).ToList();
+        }
+
+        public Task<mytown.Models.DTO_s.LocalPlanTransporterDto?> GetTransporterSummaryAsync(int transporterRegId) =>
+    _context.TransporterRegisters
+        .AsNoTracking()
+        .Where(t => t.TransporterRegId == transporterRegId)
+        .Select(t => new mytown.Models.DTO_s.LocalPlanTransporterDto
+        {
+            TransporterRegId = t.TransporterRegId,
+            TransporterName = t.TransporterName,
+            Phone = t.PhoneNumber,
+            Email = t.Email,
+            Town = t.Town,
+            City = t.City,
+            State = t.State,
+            PostalCode = t.PostalCode,
+            Status = t.Status
+        })
+        .FirstOrDefaultAsync();
 
     }
 }

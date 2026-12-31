@@ -104,12 +104,15 @@ GetCourierRegistersPaginatedAsync(int page, int pageSize, string? search);
     int? transporterRegId, string? planStatus, int page, int pageSize, string[] active);
 
         Task<TransporterLocalPlan?> GetPlanWithDetailsAsync(int localPlanId);
-        Task<LocalPlanTransporterDto?> GetTransporterSummaryAsync(int transporterRegId);
+       // Task<LocalPlanTransporterDto?> GetTransporterSummaryAsync(int transporterRegId);
         Task<Dictionary<int, int>> GetSlotUsageAsync(int localPlanId, string[] activeStatuses);
         Task<mytown.Models.DTO_s.AdminLocalPlanDetailsDto?> GetLocalPlanDetailsAsync(int localPlanId, string[] activeStatuses);
         Task<(List<mytown.Models.DTO_s.AdminTravelPlanRowDto> Items, int Total)> GetTravelPlansAsync(
     int? transporterRegId, int? planId, string? planStatus, int page, int pageSize);
 
+        Task<mytown.Models.DTO_s.LocalPlanTransporterDto?> GetTransporterSummaryAsync(int transporterRegId);
+        Task<List<mytown.Models.DTO_s.AdminTravelPlanOrderDto>> GetTravelPlanOrdersAsync(int planId);
+      //  Task<mytown.Models.DTO_s.LocalPlanTransporterDto?> GetTransporterSummaryAsync(int transporterRegId);
 
     }
 }
