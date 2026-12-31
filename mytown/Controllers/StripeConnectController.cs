@@ -20,7 +20,9 @@ namespace mytown.Controllers
             _env = env;
         }
 
-        // TEMPORARY: local testing only, until we use the login token
+        // TEMPORARY: both APIs are for local testing only,
+        // until we read the business ID from the login token
+
         [HttpPost("onboarding-link/{busRegId:int}")]
         public async Task<IActionResult> CreateOnboardingLink(int busRegId)
         {
@@ -35,6 +37,22 @@ namespace mytown.Controllers
             catch (InvalidOperationException ex)
             {
                 return BadRequest(new { message = ex.Message });
+            }
+            catch (Stripe.StripeException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+        }
+
+        [HttpGet("status/{busRegId:int}")]
+        public async Task<IActionResult> GetStatus(int busRegId)
+        {
+            if (!_env.IsDevelopment())
+                return NotFound();
+
+            try
+            {
+                return Ok(await _stripeConnect.GetStatusAsync(busRegId));
             }
             catch (Stripe.StripeException ex)
             {
