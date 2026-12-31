@@ -2084,6 +2084,104 @@ GetCourierRegistersPaginatedAsync(int page, int pageSize, string? search)
                 .ToDictionaryAsync(x => x.SlotId, x => x.Count);
 
 
+        //    public async Task<mytown.Models.DTO_s.AdminLocalPlanDetailsDto?> GetLocalPlanDetailsAsync(
+        //int localPlanId, string[] activeStatuses)
+        //    {
+        //        var plan = await _context.TransporterLocalPlans
+        //            .AsNoTracking()
+        //            .Include(p => p.Pincodes)
+        //            .Include(p => p.Slots)
+        //            .FirstOrDefaultAsync(p => p.LocalPlanId == localPlanId);
+
+        //        if (plan == null)
+        //            return null;
+
+        //        var transporter = await _context.TransporterRegisters
+        //            .AsNoTracking()
+        //            .Where(t => t.TransporterRegId == plan.TransporterRegId)
+        //            .Select(t => new mytown.Models.DTO_s.LocalPlanTransporterDto
+        //            {
+        //                TransporterRegId = t.TransporterRegId,
+        //                TransporterName = t.TransporterName,
+        //                Phone = t.PhoneNumber,
+        //                Email = t.Email,
+        //                Town = t.Town,
+        //                City = t.City,
+        //                State = t.State,
+        //                PostalCode = t.PostalCode,
+        //                Status = t.Status
+        //            })
+        //            .FirstOrDefaultAsync();
+
+        //        // Pending + Assigned requests per slot
+        //        var usage = await _context.TransporterLocalPlanRequests
+        //            .AsNoTracking()
+        //            .Where(r => r.LocalPlanId == localPlanId && activeStatuses.Contains(r.Status))
+        //            .GroupBy(r => r.SlotId)
+        //            .Select(g => new { SlotId = g.Key, Count = g.Count() })
+        //            .ToDictionaryAsync(x => x.SlotId, x => x.Count);
+
+        //        var inv = System.Globalization.CultureInfo.InvariantCulture;
+
+        //        // "09:00 AM"
+        //        static string Clock(TimeSpan t, System.Globalization.CultureInfo c) =>
+        //            DateTime.Today.Add(t).ToString("hh:mm tt", c);
+
+        //        var slots = plan.Slots
+        //            .OrderBy(s => s.SlotDate).ThenBy(s => s.StartTime)
+        //            .Select(s =>
+        //            {
+        //                var display = s.SlotDate.ToString("dd MMM yyyy", inv);      // "19 Dec 2026"
+        //                var start = Clock(s.StartTime, inv);
+        //                var end = Clock(s.EndTime, inv);
+
+        //                return new mytown.DTOs.TimeSlotResponseDto
+        //                {
+        //                    SlotId = s.SlotId,
+        //                    SlotDate = s.SlotDate.ToString("yyyy-MM-dd"),
+        //                    DisplayDate = display,
+        //                    StartTime = start,
+        //                    EndTime = end,
+        //                    Display = $"{display} {start} – {end}"
+        //                };
+        //            })
+        //            .ToList();
+
+        //        var size = string.IsNullOrWhiteSpace(plan.PackageSize) ? "" : plan.PackageSize + " cm, ";
+
+        //        var vehicleParts = new[] { plan.VehicleType, plan.VehicleRegistration, plan.VehicleName }
+        //            .Where(x => !string.IsNullOrWhiteSpace(x));
+
+        //        return new mytown.Models.DTO_s.AdminLocalPlanDetailsDto
+        //        {
+        //            Plan = new mytown.DTOs.LocalPlanResponseDto
+        //            {
+        //                LocalPlanId = plan.LocalPlanId,
+        //                TransporterRegId = plan.TransporterRegId,
+        //                Pincodes = plan.Pincodes.Select(x => x.Pincode).ToList(),
+        //                DeliveryRadiusKm = plan.DeliveryRadiusKm,
+        //                BaseLatitude = plan.BaseLatitude,
+        //                BaseLongitude = plan.BaseLongitude,
+        //                VehicleType = plan.VehicleType,
+        //                VehicleRegistration = plan.VehicleRegistration,
+        //                VehicleName = plan.VehicleName,
+        //                MaxWeightKg = plan.MaxWeightKg,
+        //                PackageSize = plan.PackageSize,
+        //                NumberOfPackages = plan.NumberOfPackages,
+        //                Slots = slots,
+        //                CapacitySummary = $"{plan.MaxWeightKg:0.##} KG ({size}{plan.NumberOfPackages} package{(plan.NumberOfPackages == 1 ? "" : "s")})",
+        //                VehicleSummary = string.Join(" • ", vehicleParts),
+        //                PlanStatus = plan.PlanStatus,
+        //                IsActive = plan.IsActive,
+        //                CreatedAt = plan.CreatedAt
+        //            },
+        //            Transporter = transporter ?? new mytown.Models.DTO_s.LocalPlanTransporterDto { TransporterRegId = plan.TransporterRegId },
+        //            SlotUsage = usage,
+        //            AssignedPackages = usage.Values.Sum()
+        //        };
+        //    }
+
+
         public async Task<mytown.Models.DTO_s.AdminLocalPlanDetailsDto?> GetLocalPlanDetailsAsync(
     int localPlanId, string[] activeStatuses)
         {
@@ -2096,6 +2194,7 @@ GetCourierRegistersPaginatedAsync(int page, int pageSize, string? search)
             if (plan == null)
                 return null;
 
+            // ---- transporter card
             var transporter = await _context.TransporterRegisters
                 .AsNoTracking()
                 .Where(t => t.TransporterRegId == plan.TransporterRegId)
@@ -2113,7 +2212,7 @@ GetCourierRegistersPaginatedAsync(int page, int pageSize, string? search)
                 })
                 .FirstOrDefaultAsync();
 
-            // Pending + Assigned requests per slot
+            // ---- Pending + Assigned requests per slot
             var usage = await _context.TransporterLocalPlanRequests
                 .AsNoTracking()
                 .Where(r => r.LocalPlanId == localPlanId && activeStatuses.Contains(r.Status))
@@ -2121,6 +2220,67 @@ GetCourierRegistersPaginatedAsync(int page, int pageSize, string? search)
                 .Select(g => new { SlotId = g.Key, Count = g.Count() })
                 .ToDictionaryAsync(x => x.SlotId, x => x.Count);
 
+            // ---- assigned orders (store orders; cancelled and expired requests are left out)
+            var rows = await (
+                from r in _context.TransporterLocalPlanRequests
+                join s in _context.TransporterLocalPlanSlots on r.SlotId equals s.SlotId
+                join so in _context.StoreOrders on r.StoreOrderId equals (int?)so.StoreOrderId
+                join o in _context.Orders on so.OrderId equals o.OrderId
+                join l in _context.OrderTransportLegs on (int?)r.RequestId equals l.LocalRequestId into legGroup
+                from l in legGroup.DefaultIfEmpty()
+                where r.LocalPlanId == localPlanId
+                      && r.Status != "Cancelled" && r.Status != "Expired"
+                orderby s.SlotDate descending, s.StartTime descending
+                select new
+                {
+                    r.RequestId,
+                    so.StoreOrderId,
+                    o.OrderId,
+                    o.OrderDate,
+                    r.DeliveryPincode,
+                    RequestStatus = r.Status,
+                    s.SlotDate,
+
+                    ShopperTown = o.IsGuestOrder ? o.GuestRegister.Town : o.ShopperRegister.Town,
+                    ShopperCity = o.IsGuestOrder ? o.GuestRegister.City : o.ShopperRegister.City,
+
+                    LegStatus = l != null ? l.LegStatus : null,
+                    LegCost = l != null ? (decimal?)l.LegCost : null,
+                    IsPaid = l != null ? (bool?)l.IsPaid : null,
+
+                    PackageWeight = _context.ShippingPackageDetails
+                        .Where(p => p.StoreOrderId == so.StoreOrderId)
+                        .Select(p => (decimal?)p.PackageWeight).FirstOrDefault(),
+                    WeightUnit = _context.ShippingPackageDetails
+                        .Where(p => p.StoreOrderId == so.StoreOrderId)
+                        .Select(p => p.WeightUnit).FirstOrDefault()
+                })
+                .AsNoTracking()
+                .ToListAsync();
+
+            var orders = rows.Select(r => new mytown.Models.DTO_s.AdminLocalPlanOrderDto
+            {
+                RequestId = r.RequestId,
+                StoreOrderId = r.StoreOrderId,
+                OrderId = r.OrderId,
+                OrderNumber = $"ITMT-{r.OrderDate.Year}-{r.OrderId:D6}",
+                OrderDate = r.OrderDate,
+
+                Location = string.Join(", ",
+                    new[] { r.ShopperTown, r.ShopperCity }.Where(x => !string.IsNullOrWhiteSpace(x))),
+                DeliveryPincode = r.DeliveryPincode ?? "",
+
+                PackageWeight = r.PackageWeight,
+                WeightUnit = r.WeightUnit,
+
+                EstimatedDelivery = r.SlotDate,
+
+                DeliveryFee = r.LegCost ?? 0m,                       // 25 for a local delivery
+                PayoutStatus = r.IsPaid == true ? "Paid" : "Pending",
+                Status = r.LegStatus ?? r.RequestStatus              // Assigned / PickedUp / InTransit / Delivered
+            }).ToList();
+
+            // ---- slots, in the format of your LocalPlanResponseDto
             var inv = System.Globalization.CultureInfo.InvariantCulture;
 
             // "09:00 AM"
@@ -2177,7 +2337,9 @@ GetCourierRegistersPaginatedAsync(int page, int pageSize, string? search)
                 },
                 Transporter = transporter ?? new mytown.Models.DTO_s.LocalPlanTransporterDto { TransporterRegId = plan.TransporterRegId },
                 SlotUsage = usage,
-                AssignedPackages = usage.Values.Sum()
+                AssignedPackages = usage.Values.Sum(),
+                TotalAssignedOrders = orders.Count,
+                Orders = orders
             };
         }
 
