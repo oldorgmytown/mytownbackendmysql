@@ -2,7 +2,7 @@
 using mytown.DataAccess.Interfaces;
 using mytown.Models.DTO_s;
 using mytown.Models.mytown.DataAccess;
-using MyTown.Models; 
+using MyTown.Models;
 
 namespace mytown.DataAccess.Repositories
 {
@@ -461,18 +461,15 @@ namespace mytown.DataAccess.Repositories
                 .Take(12)
                 .ToList();
 
-            var cityNames = cities.Select(c => c.City).ToList();
-
-            var images = await _context.CityImages
-                .Where(ci => cityNames.Contains(ci.City))
-                .ToListAsync();
+            // Add the image file name to each city
+            var images = await _context.CityImages.ToListAsync();
 
             foreach (var c in cities)
             {
                 c.ImageFileName = images
                     .FirstOrDefault(i =>
-                        string.Equals(i.City?.Trim(), c.City, StringComparison.OrdinalIgnoreCase) &&
-                        string.Equals(i.Country?.Trim(), c.Country, StringComparison.OrdinalIgnoreCase))
+                        string.Equals(i.City?.Trim(), c.City?.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(i.Country?.Trim(), c.Country?.Trim(), StringComparison.OrdinalIgnoreCase))
                     ?.ImageFileName;
             }
 
@@ -519,6 +516,19 @@ namespace mytown.DataAccess.Repositories
                     City = g.Key,
                     Country = g.FirstOrDefault().Country,
                     Image = g.FirstOrDefault().Image
+                })
+                .ToListAsync();
+        }
+
+        public async Task<List<MainCategoryDto>> GetMainCategoriesAsync()
+        {
+            return await _context.BusinessCategories
+                .OrderBy(x => x.BusCatId)
+                .Select(x => new MainCategoryDto
+                {
+                    BusCatId = x.BusCatId,
+                    CategoryName = x.BusinessCategoryName,
+                    ImageFileName = x.BusinessCategoryImage
                 })
                 .ToListAsync();
         }
