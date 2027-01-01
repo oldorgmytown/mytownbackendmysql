@@ -125,6 +125,12 @@ namespace mytown.Controllers
             var result = await _mobileAppService.GetAllCountriesAsync();
             return Ok(result);
         }
+        [HttpGet("maincategories")]
+public async Task<IActionResult> GetMainCategories()
+{
+    var result = await _mobileAppService.GetMainCategoriesAsync();
+    return Ok(result);
+}
 
 
 

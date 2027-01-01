@@ -21,7 +21,8 @@ namespace mytown.Services.Interfaces
        Task<List<LocationImageDto>> GetLocationImagesAsync();
        Task<List<LocationImageDto>> GetLocationImageCountriesAsync();
        Task<List<LocationImageDto>> GetLocationImageCitiesAsync();
-       Task<List<CountryDto>> GetAllCountriesAsync();  // added
+       Task<List<CountryDto>> GetAllCountriesAsync(); 
+       Task<List<MainCategoryDto>> GetMainCategoriesAsync(); 
        
     }
 }

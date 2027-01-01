@@ -92,6 +92,10 @@ namespace mytown.Services.Implementations
         {
             return await _mobileAppRepository.GetAllCountriesAsync();
         }
+        public async Task<List<MainCategoryDto>> GetMainCategoriesAsync()
+{
+    return await _mobileAppRepository.GetMainCategoriesAsync();
+}
 
        
        
