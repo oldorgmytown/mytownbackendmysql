@@ -17,5 +17,8 @@ namespace mytown.Models
         [Column("business_category_name")]
         [JsonPropertyName("businesscategory_name")]
         public string BusinessCategoryName { get; set; }
+
+        [System.ComponentModel.DataAnnotations.Schema.Column("business_category_image")]
+        public string? BusinessCategoryImage { get; set; }
     }
 }

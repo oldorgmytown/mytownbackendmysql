@@ -9,5 +9,8 @@
         // ✅ NEW — only filled when ShippingType == "p2p"
         public int? TransporterRegId { get; set; }
         public int? TransporterPlanId { get; set; }
+        public bool IsLocalDelivery { get; set; }    // only sent as true for a local delivery; missing = false
+
+        public List<SelectedHopRequestDto>? Hops { get; set; }
     }
 }
