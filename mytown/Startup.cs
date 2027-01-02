@@ -108,7 +108,7 @@ public class Startup
         services.AddScoped<ILocalPlanRepository, LocalPlanRepository>();
         services.AddScoped<ILocalPlanService, LocalPlanService>();
        services.AddScoped<IStripeConnectService, StripeConnectService>();
-
+        services.AddScoped<IStripePayoutService, StripePayoutService>();
 
 
         // Mobile Auth

@@ -167,8 +167,9 @@ namespace mytown.Models
 
             //business stripe payout
             public DbSet<BusinessStripeAccount> BusinessStripeAccounts { get; set; }
+            public DbSet<StripePayout> StripePayouts { get; set; }
 
-            
+
 
 
 
