@@ -443,6 +443,82 @@ namespace mytown.Migrations
                     b.ToTable("shopper_experience_likes");
                 });
 
+            modelBuilder.Entity("MyTown.Models.StripePayout", b =>
+                {
+                    b.Property<int>("StripePayoutRecordId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasColumnName("stripe_payout_record_id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("StripePayoutRecordId"));
+
+                    b.Property<decimal>("CardFeeAmount")
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("card_fee_amount");
+
+                    b.Property<decimal>("CommissionAmount")
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("commission_amount");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_date");
+
+                    b.Property<decimal>("GrossAmount")
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("gross_amount");
+
+                    b.Property<int>("PayeeId")
+                        .HasColumnType("int")
+                        .HasColumnName("payee_id");
+
+                    b.Property<string>("PayeeType")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)")
+                        .HasColumnName("payee_type");
+
+                    b.Property<decimal>("PayoutAmount")
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("payout_amount");
+
+                    b.Property<int>("ReferenceId")
+                        .HasColumnType("int")
+                        .HasColumnName("reference_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("StatusDescription")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)")
+                        .HasColumnName("status_description");
+
+                    b.Property<string>("StripeBankPayoutId")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("stripe_bank_payout_id");
+
+                    b.Property<string>("StripeTransferId")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("stripe_transfer_id");
+
+                    b.Property<DateTime?>("UpdatedDate")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("updated_date");
+
+                    b.HasKey("StripePayoutRecordId");
+
+                    b.HasIndex("PayeeType", "ReferenceId")
+                        .IsUnique();
+
+                    b.ToTable("stripe_payouts");
+                });
+
             modelBuilder.Entity("mytown.Models.AdPaymentOrder", b =>
                 {
                     b.Property<int>("AdPaymentOrderId")
@@ -742,6 +818,10 @@ namespace mytown.Migrations
                         .HasAnnotation("Relational:JsonPropertyName", "buscatId");
 
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("BusCatId"));
+
+                    b.Property<string>("BusinessCategoryImage")
+                        .HasColumnType("longtext")
+                        .HasColumnName("business_category_image");
 
                     b.Property<string>("BusinessCategoryName")
                         .IsRequired()
