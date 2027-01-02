@@ -50,15 +50,14 @@ namespace mytown.Services.Implementations
                                 Requested = true
                             }
                         },
-                        // Money waits in the owner's Stripe account
-                        // until our code releases it after hub certification
+                        // Stripe sends the owner's money to their bank every day
                         Settings = new Stripe.AccountSettingsOptions
                         {
                             Payouts = new Stripe.AccountSettingsPayoutsOptions
                             {
                                 Schedule = new Stripe.AccountSettingsPayoutsScheduleOptions
                                 {
-                                    Interval = "manual"
+                                    Interval = "daily"
                                 }
                             }
                         },
@@ -70,7 +69,7 @@ namespace mytown.Services.Implementations
                     new Stripe.RequestOptions
                     {
                         // Stops a double-click creating two accounts
-                        IdempotencyKey = $"connect-v2-{busRegId}-{business.BusEmail}"
+                        IdempotencyKey = $"connect-v3-{busRegId}-{business.BusEmail}"
                     });
 
                 saved = new BusinessStripeAccount

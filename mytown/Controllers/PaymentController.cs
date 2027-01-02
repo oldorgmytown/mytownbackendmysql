@@ -109,21 +109,21 @@ namespace mytown.Controllers
             }
         }
 
-        [HttpPost("add-payment")]
-        public async Task<IActionResult> AddPayment([FromBody] PaymentRequestModel model)
-        {
-            if (model == null || model.OrderId <= 0 || string.IsNullOrEmpty(model.PaymentMethod) || string.IsNullOrEmpty(model.StripePaymentIntentId))
-                return BadRequest("Invalid payment details.");
+        //[HttpPost("add-payment")]
+        //public async Task<IActionResult> AddPayment([FromBody] PaymentRequestModel model)
+        //{
+        //    if (model == null || model.OrderId <= 0 || string.IsNullOrEmpty(model.PaymentMethod) || string.IsNullOrEmpty(model.StripePaymentIntentId))
+        //        return BadRequest("Invalid payment details.");
 
-            var payment = await _paymentService.AddPaymentAsync(model.OrderId, model.StripePaymentIntentId, model.PaymentMethod);
+        //    var payment = await _paymentService.AddPaymentAsync(model.OrderId, model.StripePaymentIntentId, model.PaymentMethod);
 
 
-            // 2️⃣ One loop = one store
-            await _paymentService.ProcessPostPaymentAsync(model.OrderId);
+        //    // 2️⃣ One loop = one store
+        //    await _paymentService.ProcessPostPaymentAsync(model.OrderId);
            
 
-            return Ok(new { message = "Payment successful!", paymentId = payment.PaymentId });
-        }
+        //    return Ok(new { message = "Payment successful!", paymentId = payment.PaymentId });
+        //}
 
 
         [HttpPost("create-razorpay-order")]
@@ -166,6 +166,45 @@ namespace mytown.Controllers
                 intent.Id,
                 intent.Status
             });
+        }
+
+        [HttpPost("add-payment")]
+        public async Task<IActionResult> AddPayment(
+    [FromBody] PaymentRequestModel model,
+    [FromServices] mytown.Services.Interfaces.IStripePayoutService stripePayouts,
+    [FromServices] Microsoft.Extensions.Logging.ILoggerFactory loggerFactory)
+        {
+            if (model == null || model.OrderId <= 0 || string.IsNullOrEmpty(model.PaymentMethod) || string.IsNullOrEmpty(model.StripePaymentIntentId))
+                return BadRequest(new { error = "Invalid payment details." });
+
+            int paymentId;
+            try
+            {
+                var payment = await _paymentService.AddPaymentAsync(
+                    model.OrderId, model.StripePaymentIntentId, model.PaymentMethod);
+                paymentId = payment.PaymentId;
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+
+            // One loop = one store
+            await _paymentService.ProcessPostPaymentAsync(model.OrderId);
+
+            // A payout problem must not make the shopper's payment fail
+            try
+            {
+                await stripePayouts.SendOwnerSharesAsync(model.OrderId, model.StripePaymentIntentId);
+            }
+            catch (Exception ex)
+            {
+                Microsoft.Extensions.Logging.LoggerExtensions.LogError(
+                    loggerFactory.CreateLogger("StripePayouts"),
+                    ex, "Owner payouts failed for order {OrderId}", model.OrderId);
+            }
+
+            return Ok(new { message = "Payment successful!", paymentId });
         }
 
     }
